@@ -28,7 +28,7 @@ load, backup and restore.
 | Shell scripts (shellcheck) | No findings |
 | Compose files | Valid. Staging is started by the Drill workflow; the production file has never been started |
 | Frontend (one unit test added since phase 6) | 17 unit and 75 browser tests passed, also in CI |
-| Widget (unchanged since phase 4) | 10 passed; type check and build pass |
+| Widget (2026-12-26, after the test on another site) | 13 passed; type check and build pass |
 | Load, 40 users (phase 2; not repeated) | [Before and after](../operations/monitoring-observability.md#results-data-path-2026-12-26) |
 
 Phase 1 also ran a real server by hand; see its rows below.
@@ -109,6 +109,7 @@ Started before phase 3, which the plan allows.
 | 4.3 | Daily ceiling on model spending | done | No provider call over the ceiling or without Redis | `cfa7fad` | `test_ai_budget.py`, streams through LiteLLM's canned provider. Prices come from LiteLLM's bundled list. No real provider was called |
 | 4.4 | Start page, demo banner, messages | done | Waking, limit, budget and refusal are explained | `cfa7fad` | In a browser at phone size: started the demo with the API stopped and entered when it came back; limit, budget and read-only messages seen. Invented growth numbers removed from the dashboard. The button appears only with `DEMO_ENABLED` |
 | 4.5 | Widget from one script tag | done | Works on a page of another origin | `cfa7fad` | `widget/tests/chat.test.tsx`; in a browser from an origin the API does not list. Before, the input was disabled until a session existed, and only sending created one |
+| 4.8 | Widget on a site that is not ours | done | A customer's whole way works: account, chatbot, file, copied code, chat | this commit | By hand in a browser on 2026-12-26: [examples/website](../../examples/website/index.html) on its own origin with the script published on GitHub Pages, then with the new build, against a local API, worker and PostgreSQL. Test model, so the answers' content is not tested. Found and fixed: the site's CSS reached into the widget, `primaryColor` left the messages blue, no way to pass a `customerId`. Steps and pictures: [USERMANUAL.md](../../USERMANUAL.md) |
 | 4.6 | Deployable `render.yaml` | done | Settings load as a closed, capped demo | `cfa7fad` | `test_render_blueprint.py`. Not deployed |
 | 4.7 | Hosted demo | blocked | Checklist in [decision 0004](../decisions/0004-demo-hosting.md) | | Needs the owner's accounts and choice of plan |
 

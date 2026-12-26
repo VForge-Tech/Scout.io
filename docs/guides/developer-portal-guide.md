@@ -152,113 +152,17 @@ Behind a proxy set `TRUSTED_PROXY_COUNT`, or all callers count as one address.
 
 ## Embedding the widget
 
-### 1. Get your embed code
+The [user manual](../../USERMANUAL.md#6-put-it-on-your-site) has the code, all options, single-page
+applications, content security policies and what to do when something does not work. For developers:
 
-Create a chatbot, then go to **Developer → Widget Integration**
-(`/developer/widget`), pick the chatbot and a light/dark theme, and copy the
-generated snippet (also available via `GET /api/v1/developer/widget-snippet`).
-
-### 2. Basic embed (plain HTML)
-
-```html
-<!-- Scout.io Chat Widget — add before </body> -->
-<script src="https://vforge-tech.github.io/Scout.io/widget/v1/scout-widget.js" defer></script>
-<script>
-  window.addEventListener('load', function () {
-    ScoutWidget.init({
-      chatbotId: 'YOUR_CHATBOT_ID',
-      apiUrl: 'https://your-scout-instance.com', // or http://localhost:8000 in dev
-      theme: 'light' // or 'dark'
-    });
-  });
-</script>
-```
-
-### 3. NPM package (React / Next.js / Vue)
-
-```bash
-npm install @scout/widget
-```
-
-```tsx
-import { ChatWidget, ThemeProvider } from '@scout/widget';
-import '@scout/widget/styles.css';
-
-function App() {
-  return (
-    <ThemeProvider theme="light">
-      <ChatWidget
-        chatbotId="YOUR_CHATBOT_ID"
-        apiUrl="https://your-scout-instance.com"
-        onMessage={(msg) => console.log('User:', msg)}
-        onResponse={(resp) => console.log('Bot:', resp)}
-      />
-    </ThemeProvider>
-  );
-}
-```
-
-### Configuration
-
-| Option | Type | Required | Default | Description |
-|--------|------|----------|---------|-------------|
-| `chatbotId` | string | Yes | — | Your chatbot's ID |
-| `apiUrl` | string | Yes | — | Backend API base URL |
-| `theme` | `'light' \| 'dark'` | No | `'light'` | Widget theme |
-| `position` | `'bottom-right' \| 'bottom-left'` | No | `'bottom-right'` | Screen position |
-| `primaryColor` | string | No | `'#2563eb'` | Brand color (hex) |
-| `welcomeMessage` | string | No | `'Hello! How can I help?'` | Initial bot message |
-| `placeholder` | string | No | `'Type a message...'` | Input placeholder |
-| `showAvatar` | boolean | No | `true` | Show bot avatar |
-| `customStyles` | object | No | `{}` | CSS variable overrides |
-
-### Programmatic control
-
-```javascript
-ScoutWidget.open();
-ScoutWidget.close();
-ScoutWidget.sendMessage('Hello from code!');
-
-ScoutWidget.on('message:received', (data) => console.log('User:', data.message));
-ScoutWidget.on('response:received', (data) => console.log('Bot:', data.response));
-
-ScoutWidget.destroy(); // SPA navigation
-```
-
-Custom theming via CSS variables:
-
-```javascript
-ScoutWidget.init({
-  chatbotId: 'YOUR_CHATBOT_ID',
-  apiUrl: 'https://your-scout-instance.com',
-  theme: 'dark',
-  primaryColor: '#7c3aed',
-  customStyles: {
-    '--scout-radius': '12px',
-    '--scout-font-family': 'Inter, sans-serif',
-    '--scout-shadow': '0 10px 40px rgba(0,0,0,0.15)'
-  }
-});
-```
-
-### Sessions & security
-
-- A session is created automatically on first message
-  (`POST /api/v1/widget/sessions`); the session JWT is stored in `localStorage`
-  under `scout_widget_session`. Remove that key to reset.
-- Sessions expire after 1 hour of inactivity (server-side).
-- Widget requests are CORS-restricted, rate-limited, and the session JWT is
-  short-lived. Session tokens are separate from user JWTs — users can't be
-  impersonated through the widget.
-
-### Troubleshooting
-
-- **Widget not appearing**: check the browser console, verify `chatbotId` and
-  `apiUrl`, ensure no CORS errors or ad-blocker interference.
-- **Messages not sending**: 401/403 means the session token expired — start a
-  new session; verify the chatbot exists and is active.
-- **Styling issues**: use `customStyles` to override variables; check for CSS
-  conflicts with your site.
+- The first message creates a session (`POST /api/v1/widget/sessions`). Its token lives in the page's
+  memory, so a reload starts a new conversation. When the token runs out, the widget gets a new one.
+- The token identifies one conversation and gives no access to accounts.
+- The API answers every origin on `/api/v1/widget/`, and only there.
+- `ScoutWidget.init` draws inside a shadow root in `#scout-widget-root`: the page's styles do not
+  reach it.
+- Without the widget: call `POST /widget/sessions`, then `POST /widget/messages`, or
+  `/widget/messages/stream` for server-sent events.
 
 ## Common workflow
 

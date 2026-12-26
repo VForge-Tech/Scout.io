@@ -11,3 +11,5 @@
   `v1` must keep accepting the same `ScoutWidget.init` options.
 - The API answers every origin on `/api/v1/widget/` and only there.
 - Bundle size matters more here than in the dashboard.
+- `ScoutWidget.init` draws inside a shadow root, so that a site's CSS cannot break it. Put styles into
+  the component, not into `document.head`. Options are documented in `USERMANUAL.md`.

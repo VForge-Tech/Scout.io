@@ -1,12 +1,16 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, waitFor, within } from '@testing-library/react';
 import { initWidget } from '../src';
+
+/** The widget keeps out of the page's reach, so look inside it. */
+const widgetRoot = () => document.getElementById('scout-widget-root')!.shadowRoot!;
+const screen = () => within(widgetRoot() as unknown as HTMLElement);
 
 const sse = (...events: object[]) =>
   new Response(events.map((e) => `data: ${JSON.stringify(e)}\n\n`).join(''));
 const json = (body: object, status = 200) => new Response(JSON.stringify(body), { status });
 
-function start(answer: (path: string, call: number) => Response | Promise<Response>) {
+function start(answer: (path: string, call: number) => Response | Promise<Response>, options = {}) {
   Element.prototype.scrollIntoView = vi.fn();
   const paths: string[] = [];
   vi.stubGlobal(
@@ -19,17 +23,17 @@ function start(answer: (path: string, call: number) => Response | Promise<Respon
   );
   let widget: ReturnType<typeof initWidget>;
   act(() => {
-    widget = initWidget({ chatbotId: 'bot', apiUrl: 'https://api.test', welcomeMessage: 'Welcome!' });
+    widget = initWidget({ chatbotId: 'bot', apiUrl: 'https://api.test', welcomeMessage: 'Welcome!', ...options });
   });
   act(() => widget!.open());
   return { paths, destroy: () => act(() => widget!.destroy()) };
 }
 
 function ask(text: string) {
-  const input = screen.getByLabelText('Message input');
+  const input = screen().getByLabelText('Message input');
   expect((input as HTMLTextAreaElement).disabled).toBe(false);
   fireEvent.change(input, { target: { value: text } });
-  fireEvent.click(screen.getByLabelText('Send message'));
+  fireEvent.click(screen().getByLabelText('Send message'));
 }
 
 describe('a visitor on a customer site', () => {
@@ -46,10 +50,19 @@ describe('a visitor on a customer site', () => {
         : sse({ type: 'token', content: '3 to 5 ' }, { type: 'done', reply: '3 to 5 days' }),
     );
     destroy = run.destroy;
-    expect(screen.getByText('Welcome!')).toBeTruthy();
+    expect(screen().getByText('Welcome!')).toBeTruthy();
     ask('How long does delivery take?');
-    await screen.findByText('3 to 5 days');
+    await screen().findByText('3 to 5 days');
     expect(run.paths).toEqual(['sessions', 'messages/stream']);
+  });
+
+  it('tells the server who the visitor is when the site says so', async () => {
+    const run = start(() => json({ session_id: 's', token: 't' }), { customerId: 'c-42' });
+    destroy = run.destroy;
+    ask('Hello');
+    await waitFor(() => expect(run.paths).toContain('sessions'));
+    const [, request] = vi.mocked(fetch).mock.calls[0];
+    expect(JSON.parse(request!.body as string)).toEqual({ chatbot_id: 'bot', customer_id: 'c-42' });
   });
 
   it('shows why the server refused, without asking twice', async () => {
@@ -60,7 +73,7 @@ describe('a visitor on a customer site', () => {
     );
     destroy = run.destroy;
     ask('hi');
-    expect((await screen.findByRole('alert')).textContent).toContain('Too many requests');
+    expect((await screen().findByRole('alert')).textContent).toContain('Too many requests');
     expect(run.paths).toEqual(['sessions', 'messages/stream']);
   });
 
@@ -71,7 +84,7 @@ describe('a visitor on a customer site', () => {
     });
     destroy = run.destroy;
     ask('hi');
-    await screen.findByText('Back');
+    await screen().findByText('Back');
     expect(run.paths).toEqual(['sessions', 'messages/stream', 'sessions', 'messages/stream']);
   });
 
@@ -79,7 +92,21 @@ describe('a visitor on a customer site', () => {
     const run = start(() => Promise.reject(new TypeError('Failed to fetch')));
     destroy = run.destroy;
     ask('hi');
-    expect((await screen.findByRole('alert')).textContent).toContain('cannot be reached');
+    expect((await screen().findByRole('alert')).textContent).toContain('cannot be reached');
+  });
+
+  it("shows the visitor's messages in the site's colour", async () => {
+    destroy = start(() => json({ session_id: 's', token: 't' }), { primaryColor: '#9a3412' }).destroy;
+    ask('Hello');
+    let element: HTMLElement | null = await screen().findByText('Hello');
+    while (element && element.style.backgroundColor !== 'rgb(154, 52, 18)') element = element.parentElement;
+    expect(element).toBeTruthy();
+  });
+
+  it("is out of reach of the site's styles", () => {
+    destroy = start(() => json({})).destroy;
+    expect(document.querySelector('header, button, textarea')).toBeNull();
+    expect(widgetRoot().querySelector('header')).toBeTruthy();
   });
 
   it('leaves nothing behind', async () => {

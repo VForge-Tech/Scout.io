@@ -30,6 +30,7 @@ analysis was checked against running code and wins.
 | `backend/app/core/billing/` | Plans, limits, Razorpay | [billing](docs/integrations/billing-razorpay.md) |
 | `frontend/` | Next.js static export (dashboard) | [frontend/AGENTS.md](frontend/AGENTS.md) |
 | `widget/` | Embeddable chat widget | [widget/AGENTS.md](widget/AGENTS.md) |
+| `examples/website/` | A plain HTML site with the widget, used in the user manual | [USERMANUAL.md](USERMANUAL.md) |
 | `sdk/` | JS and Python clients | [gap analysis, "Contracts"](docs/plan/gap-analysis.md#also-evaluated) |
 | `services/reranker/` | Separate reranking service | [vector DB](docs/integrations/vector-db-qdrant.md) |
 | `docker/`, `render.yaml`, `.github/workflows/` | Deployment and CI | [staging](docs/operations/staging-deployment.md), [recovery](docs/operations/disaster-recovery.md) |

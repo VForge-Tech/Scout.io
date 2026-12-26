@@ -45,6 +45,7 @@ export interface Theme {
 export interface ThemeProviderProps {
   theme?: 'light' | 'dark' | Theme;
   children?: ReactNode;
+  primaryColor?: string;
 }
 
 const lightTheme: Theme = {
@@ -138,9 +139,18 @@ interface ThemeContextType {
   setTheme: (theme: 'light' | 'dark') => void;
 }
 
+const adjustColor = (color: string, amount: number): string => {
+  const hex = color.replace('#', '');
+  const num = parseInt(hex, 16);
+  const r = Math.max(0, Math.min(255, (num >> 16) + amount));
+  const g = Math.max(0, Math.min(255, ((num >> 8) & 0x00FF) + amount));
+  const b = Math.max(0, Math.min(255, (num & 0x0000FF) + amount));
+  return `#${((r << 16) | (g << 8) | b).toString(16).padStart(6, '0')}`;
+};
+
 const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 
-export const ThemeProvider: React.FC<ThemeProviderProps> = ({ theme = 'light', children }) => {
+export const ThemeProvider: React.FC<ThemeProviderProps> = ({ theme = 'light', primaryColor, children }) => {
   const [mode, setMode] = useState<'light' | 'dark'>(() => {
     if (typeof window !== 'undefined') {
       const saved = localStorage.getItem('scout-widget-theme') as 'light' | 'dark' | null;
@@ -176,8 +186,20 @@ export const ThemeProvider: React.FC<ThemeProviderProps> = ({ theme = 'light', c
     localStorage.setItem('scout-widget-theme', newMode);
   };
 
+  const shown = primaryColor
+    ? {
+        ...resolvedTheme,
+        colors: {
+          ...resolvedTheme.colors,
+          primary: primaryColor,
+          primaryHover: adjustColor(primaryColor, -20),
+          userMessage: primaryColor,
+        },
+      }
+    : resolvedTheme;
+
   return (
-    <ThemeContext.Provider value={{ theme: resolvedTheme, mode, toggleTheme, setTheme }}>
+    <ThemeContext.Provider value={{ theme: shown, mode, toggleTheme, setTheme }}>
       {children}
     </ThemeContext.Provider>
   );
