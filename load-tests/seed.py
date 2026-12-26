@@ -66,8 +66,45 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--orgs", type=int, default=20, help="Number of organizations")
     p.add_argument("--sessions", type=int, default=10, help="Widget sessions per chatbot")
     p.add_argument("--sources", type=int, default=5, help="Knowledge sources per chatbot")
+    p.add_argument(
+        "--history",
+        type=int,
+        default=0,
+        help="Past sessions per chatbot, with ten messages each (PostgreSQL only)",
+    )
     p.add_argument("--output", type=str, default=str(Path(__file__).resolve().parent / "seed_state.json"))
     return p.parse_args()
+
+
+# Past conversations spread over 90 days, written by the server so a million
+# messages take seconds instead of a million round trips.
+HISTORY = (
+    """
+    INSERT INTO sessions (id, organization_id, chatbot_id, customer_id, started_at, metadata)
+    SELECT gen_random_uuid(), c.organization_id, c.id, 'history-' || n,
+           now() - random() * interval '90 days', '{}'
+    FROM chatbots c JOIN organizations o ON o.id = c.organization_id
+    CROSS JOIN generate_series(1, :sessions) n
+    WHERE o.name LIKE 'LoadTest Org %'
+    """,
+    """
+    INSERT INTO messages (id, session_id, role, content, message_type, attachments,
+                          metadata, created_at)
+    SELECT gen_random_uuid(), s.id, CASE WHEN n % 2 = 1 THEN 'user' ELSE 'assistant' END,
+           repeat('A past message of ordinary length. ', 4), 'text', '[]', '{}',
+           s.started_at + n * interval '20 seconds'
+    FROM sessions s CROSS JOIN generate_series(1, 10) n
+    WHERE s.customer_id LIKE 'history-%'
+    """,
+    """
+    INSERT INTO llm_usage (id, organization_id, chatbot_id, model, prompt_tokens,
+                           completion_tokens, total_tokens, cost, timestamp)
+    SELECT gen_random_uuid(), s.organization_id, s.chatbot_id, 'mock', 800, 120, 920, 0,
+           s.started_at + n * interval '40 seconds'
+    FROM sessions s CROSS JOIN generate_series(1, 5) n
+    WHERE s.customer_id LIKE 'history-%'
+    """,
+)
 
 
 def main() -> int:
@@ -183,6 +220,10 @@ def main() -> int:
                 }
             )
             print(f"org {i:03d} seeded (sessions={len(sessions_out)}, sources={len(sources_out)})")
+
+        if args.history:
+            for statement in HISTORY:
+                db.execute(text(statement), {"sessions": args.history})
 
         db.commit()
 

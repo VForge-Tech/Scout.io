@@ -72,7 +72,23 @@ Groups:
 - `ingestion/dispatch-sync` — Celery dispatch latency
 - `ingestion/poll-status` — sync completion polling (time-to-complete proxy)
 
-## 4. Report
+## 4. Data path
+
+Visitors chatting while dashboards are open, over a large history. It shows
+whether requests hold database connections and whether queries use indexes.
+
+    cd backend
+    python ../load-tests/seed.py --orgs 20 --sessions 10 --sources 5 --history 5000
+    cd ../load-tests
+    locust -f data_path_locustfile.py --host http://localhost:8000 \
+      --headless -u 40 -r 20 --run-time 45s --csv=reports/data_path
+
+`--history 5000` adds 100,000 past sessions and 1,000,000 messages in about 40 s.
+Start the API with `MOCK_LLM_LATENCY_MS=1500`: with an instant model, held
+connections do not show. Set `JWT_EXPIRATION_MINUTES` high enough for the run when
+seeding.
+
+## 5. Report
 
 Summarise the CSVs into the load-testing report section of `docs/operations/monitoring-observability.md` with:
 
