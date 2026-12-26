@@ -2,7 +2,7 @@
 [extend]
 useDefault = true
 
-[[allowlists]]
+[allowlist]
 description = "Placeholder in backend/tests/conftest.py, used only by the tests"
 regexTarget = "secret"
 regexes = ['''^test-jwt-secret-min-32-chars-long$''']
