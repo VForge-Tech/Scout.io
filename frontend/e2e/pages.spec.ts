@@ -32,6 +32,7 @@ for (const path of PAGES) {
     await open(page, path);
     await expect(page.locator('h1')).toHaveCount(1);
     await expect(page).toHaveTitle(/Scout\.io|Fernhill/);
+    expect(await page.locator('body').innerText()).not.toMatch(/\b(undefined|NaN)\b|\[object/);
     const { score, moved } = await page.evaluate(() => {
       const seen = window as unknown as { score: number; moved: string[] };
       return { score: seen.score, moved: seen.moved };

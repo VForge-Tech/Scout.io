@@ -6,7 +6,7 @@ import { useLoad } from '../../lib/hooks';
 
 interface Overview {
   org: { id: string; name: string; plan: string };
-  analytics: Record<'total_chatbots' | 'active_chatbots' | 'total_messages' | 'total_sessions' | 'active_sessions' | 'total_tokens', number>;
+  analytics: Record<'total_chatbots' | 'active_chatbots' | 'total_messages' | 'total_sessions' | 'total_tokens', number>;
   steps: Step[];
 }
 
@@ -53,10 +53,10 @@ export default function DashboardOverview() {
         {({ analytics, steps }) => (
           <>
             <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-4">
-              <Stat label="Chatbots" value={analytics.total_chatbots} note={`${analytics.active_chatbots} active`} />
+              <Stat label="Chatbots" value={analytics.total_chatbots} note={`${analytics.active_chatbots} with conversations`} />
               <Stat label="Messages" value={analytics.total_messages} note="In all chatbots" />
-              <Stat label="Sessions" value={analytics.total_sessions} note={`${analytics.active_sessions} active now`} />
-              <Stat label="Tokens" value={analytics.total_tokens} note="This month" />
+              <Stat label="Sessions" value={analytics.total_sessions} note="Since the beginning" />
+              <Stat label="Tokens" value={analytics.total_tokens} note="Since the beginning" />
             </div>
             {steps.some((step) => !step.completed) && <Checklist steps={steps} />}
             <h2 className="section-title mb-4 mt-8">Go to</h2>
