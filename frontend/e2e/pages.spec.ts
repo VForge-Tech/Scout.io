@@ -38,7 +38,12 @@ for (const path of PAGES) {
     });
     expect(score, moved.join('\n')).toBeLessThan(0.05);
     expect(await violations(page)).toEqual([]);
-    await page.evaluate(() => document.documentElement.classList.add('dark'));
+    await page.evaluate(async () => {
+      document.documentElement.classList.add('dark');
+      // Colours fade, and axe would measure one on the way.
+      const fades = document.getAnimations().filter((animation) => animation instanceof CSSTransition);
+      await Promise.allSettled(fades.map((fade) => fade.finished));
+    });
     expect(await violations(page), 'in the dark theme').toEqual([]);
     expect(errors).toEqual([]);
   });

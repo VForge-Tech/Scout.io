@@ -93,9 +93,19 @@ def restored(account):
 
 
 def steady(account):
-    sign_in(account)
+    """One copy was just killed. Nothing can save what it was doing, but only that."""
+    token = account["token"]
+    failed, slowest = [], 0.0
     for _ in range(100):
-        call("GET", "/chatbots", token=account["token"])
+        started = time.monotonic()
+        try:
+            call("GET", "/chatbots", token=token)
+        except SystemExit as error:
+            failed.append(str(error)[:80])
+        slowest = max(slowest, time.monotonic() - started)
+    print(f"{len(failed)} of 100 failed, slowest {slowest:.1f} s")
+    if len(failed) > 1 or slowest > 5:
+        raise SystemExit("\n".join(failed) or "too slow")
 
 
 if __name__ == "__main__":

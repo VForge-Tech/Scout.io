@@ -106,5 +106,5 @@ step "Lose one of two copies of the API"
 docker compose up -d --no-build --wait --scale backend=2 backend
 settle
 docker kill "$(docker compose ps -q backend | head -1)" >/dev/null
-check steady
-row "One of two copies of the API killed, 100 requests right after" "no error"
+steady="$(check steady | tee /dev/stderr | sed -n 1p)"
+row "One of two copies of the API killed, 100 requests right after" "$steady"

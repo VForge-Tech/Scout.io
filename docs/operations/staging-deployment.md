@@ -119,8 +119,8 @@ scripts/deploy.sh <commit>       # afterwards; the images are tagged with the co
 `deploy.sh` pulls the images, replaces the API, the workers and the dashboard, and waits
 until `/health/ready` answers. When it does not within `DEPLOY_TIMEOUT` seconds (300), the
 release before starts again and the command fails. With one copy of the API there are some
-seconds without answers; `docker compose up -d --scale backend=2` avoids that for a copy that
-dies, not for a deployment, which replaces all of them. The same script deploys production
+seconds without answers; `docker compose up -d --scale backend=2` limits that to the request in
+progress for a copy that dies, not for a deployment, which replaces all of them. The same script deploys production
 (`COMPOSE_FILE=docker/docker-compose.yml:docker/docker-compose.prod.yml`).
 
 ### 7. Migrations
