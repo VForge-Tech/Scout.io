@@ -32,6 +32,7 @@ celery_app = Celery(
         "app.tasks.embedding_tasks",
         "app.tasks.health",
         "app.tasks.job_tasks",
+        "app.tasks.trash_tasks",
         "app.tasks.webhook_tasks",
     ],
 )

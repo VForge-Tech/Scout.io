@@ -1,5 +1,4 @@
 import hashlib
-from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
@@ -8,13 +7,9 @@ from app.api.deps import get_current_user, get_db, get_db_admin
 from app.core import demo
 from app.core.config import get_settings
 from app.core.rate_limit import Attempts, client_address, limit_address
-from app.core.security import (
-    create_access_token,
-    create_refresh_token,
-    decode_token,
-    hash_password,
-    verify_password,
-)
+from app.core.security import create_access_token, hash_password
+from app.core.security.auth import check_sign_in, needs_rehash
+from app.core.security.sessions import close_session, open_session, renew
 from app.db.session import bind_organization, bind_platform
 from app.models import Organization, User
 from app.schemas.auth import (
@@ -28,9 +23,6 @@ from app.schemas.auth import (
 from app.utils.audit import create_audit_log
 
 router = APIRouter(prefix="/auth", tags=["auth"])
-
-# A valid bcrypt hash (cost 12) that no password is known for.
-NO_ACCOUNT_HASH = "$2b$12$B27i9OgbsYuG6DNcwPWRNOb7rY0GN5mMOMYL3Kklg9F/5Nf1k6Ai2"
 
 
 @router.post(
@@ -76,27 +68,12 @@ def register(
     db.add(user)
     db.flush()
 
-    org_id = org.id
-    user_id = user.id
-    user_role = user.role
-
     create_audit_log(
-        db, action="user.register", user_id=user_id,
-        organization_id=org_id,
+        db, action="user.register", user_id=user.id,
+        organization_id=org.id,
         ip_address=client_address(request),
     )
-
-    access_token = create_access_token(
-        subject=str(user_id),
-        organization_id=org_id,
-        extra_claims={"role": user_role},
-    )
-    refresh_token = create_refresh_token(
-        subject=str(user_id),
-        organization_id=org_id,
-    )
-
-    return TokenResponse(access_token=access_token, refresh_token=refresh_token)
+    return open_session(db, user)
 
 
 @router.post(
@@ -151,8 +128,7 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
         counter.check()
 
     user = db.query(User).filter(User.email == payload.email).first()
-    # Hash either way, so the response time does not tell whether the account exists.
-    correct = verify_password(payload.password, user.hashed_password if user else NO_ACCOUNT_HASH)
+    correct = check_sign_in(payload.password, user.hashed_password if user else None)
     if not user or not correct:
         for counter in attempts:
             counter.failed()
@@ -167,6 +143,9 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
         )
 
     attempts[0].clear()
+    if needs_rehash(user.hashed_password):
+        user.hashed_password = hash_password(payload.password)
+        db.commit()
 
     if user.mfa_enabled:
         mfa_token = create_access_token(
@@ -175,60 +154,25 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
         )
         return MfaRequiredResponse(mfa_required=True, mfa_token=mfa_token)
 
-    access_token = create_access_token(
-        subject=str(user.id),
-        organization_id=user.organization_id,
-        extra_claims={"role": user.role},
-    )
-    refresh_token = create_refresh_token(
-        subject=str(user.id),
-        organization_id=user.organization_id,
-    )
-
-    return TokenResponse(access_token=access_token, refresh_token=refresh_token)
+    return open_session(db, user)
 
 
 @router.post("/refresh", response_model=TokenResponse)
 def refresh(payload: RefreshRequest, db: Session = Depends(get_db)):
-    token_data = decode_token(payload.refresh_token)
-    if token_data is None or token_data.get("type") != "refresh":
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid or expired refresh token",
-        )
-
+    """New tokens for a refresh token, which then stops working."""
     bind_platform(db)
-    user = db.query(User).filter(User.id == UUID(token_data["sub"])).first()
-    if not user or not user.is_active:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="User not found or inactive",
-        )
-
-    access_token = create_access_token(
-        subject=str(user.id),
-        organization_id=user.organization_id,
-        extra_claims={"role": user.role},
-    )
-    refresh_token = create_refresh_token(
-        subject=str(user.id),
-        organization_id=user.organization_id,
-    )
-
-    return TokenResponse(access_token=access_token, refresh_token=refresh_token)
+    return renew(db, payload.refresh_token)
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
 def logout(payload: RefreshRequest, request: Request, db: Session = Depends(get_db)):
-    token_data = decode_token(payload.refresh_token)
-    if token_data and token_data.get("type") == "refresh":
-        from app.models import User as UserModel
-        bind_platform(db)
-        user = db.query(UserModel).filter(UserModel.id == UUID(token_data["sub"])).first()
-        if user:
-            create_audit_log(
-                db, action="user.logout", user_id=user.id,
-                organization_id=user.organization_id,
-                ip_address=client_address(request),
-            )
+    """End the session, so that none of its refresh tokens works any more."""
+    bind_platform(db)
+    user = close_session(db, payload.refresh_token)
+    if user:
+        create_audit_log(
+            db, action="user.logout", user_id=user.id,
+            organization_id=user.organization_id,
+            ip_address=client_address(request),
+        )
     return None

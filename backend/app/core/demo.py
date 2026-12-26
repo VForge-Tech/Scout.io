@@ -31,6 +31,7 @@ ALLOWED = {
             "/auth/me",
             "/auth/mfa/status",
             "/organizations/me",
+            "/organizations/me/members",
             "/organizations/me/billing",
             "/organizations/me/analytics/summary",
             "/chatbots",

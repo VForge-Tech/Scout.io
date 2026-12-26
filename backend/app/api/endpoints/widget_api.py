@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_db
+from app.core import trash
 from app.core.ai.slots import answer_slot
 from app.core.billing.limits import count_message, take_message
 from app.core.config import get_settings
@@ -80,6 +81,8 @@ def _check_session_id(payload: WidgetMessageRequest, session: SessionModel) -> N
 def _chatbot_context(db: Session, session: SessionModel) -> tuple:
     """Load the session's chatbot and its applicable policies for the pipeline."""
     chatbot = db.query(Chatbot).filter(Chatbot.id == session.chatbot_id).first()
+    if chatbot is None:  # deleted; the visitor's page still shows it
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Chatbot not found")
     policies = (
         db.query(Policy)
         .filter(
@@ -87,9 +90,9 @@ def _chatbot_context(db: Session, session: SessionModel) -> tuple:
             (Policy.chatbot_id == session.chatbot_id) | (Policy.chatbot_id.is_(None)),
         )
         .all()
-    ) if chatbot else []
+    ) + trash.deleted_sources(db, session.organization_id)
     reranker_enabled = (
-        chatbot.config.get("reranker_enabled") if chatbot and chatbot.config else None
+        chatbot.config.get("reranker_enabled") if chatbot.config else None
     )
     return chatbot, policies, reranker_enabled
 

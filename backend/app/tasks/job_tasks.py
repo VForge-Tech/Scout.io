@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.celery_app import celery_app
 from app.core import jobs
-from app.models import BackgroundJob, IdempotencyKey, InboundEvent
+from app.models import BackgroundJob, IdempotencyKey, InboundEvent, UserSession
 
 logger = logging.getLogger(__name__)
 
@@ -28,6 +28,7 @@ def clean_up(db: Session, _job: BackgroundJob) -> None:
             BackgroundJob.status == "dead", BackgroundJob.finished_at < now - timedelta(days=30)
         ),
         db.query(IdempotencyKey).filter(IdempotencyKey.created_at < now - timedelta(days=1)),
+        db.query(UserSession).filter(UserSession.expires_at < now),
         db.query(InboundEvent).filter(InboundEvent.received_at < now - timedelta(days=90)),
     ):
         old.delete(synchronize_session=False)

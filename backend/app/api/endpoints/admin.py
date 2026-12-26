@@ -10,6 +10,7 @@ from app.api.pagination import MAX_PAGE, Page
 from app.api.deps import get_db_admin, get_db_with_org, require_admin, require_platform_admin
 from app.core import jobs
 from app.core.rate_limit import client_address
+from app.db.session import show_deleted
 from app.domain.offboarding import OffboardingService
 from scripts.seed_demo import seed_demo
 from app.models import (
@@ -106,6 +107,7 @@ def delete_organization(
     db: Session = Depends(get_db_admin),
     admin: User = Depends(require_platform_admin),
 ):
+    show_deleted(db)  # those rows have to go as well
     org = db.query(Organization).filter(Organization.id == org_id).first()
     if not org:
         raise HTTPException(

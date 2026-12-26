@@ -30,6 +30,7 @@ class KnowledgeSource(Base):
     sync_error = Column(String(500), nullable=True)  # shown to the organization
     last_sync_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    deletion_id = Column(UUID(as_uuid=True), nullable=True)  # set: hidden, see core/trash.py
 
     organization = relationship("Organization")
     chatbot = relationship("Chatbot", back_populates="knowledge_sources")

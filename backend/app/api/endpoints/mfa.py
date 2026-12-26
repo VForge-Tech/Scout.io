@@ -7,8 +7,6 @@ from app.api.deps import get_db, require_sign_in
 from app.core.config import get_settings
 from app.core.rate_limit import Attempts, client_address
 from app.core.security import (
-    create_access_token,
-    create_refresh_token,
     decode_token,
     decrypt_totp_secret,
     encrypt_totp_secret,
@@ -22,6 +20,7 @@ from app.core.security import (
     verify_recovery_code,
     verify_totp,
 )
+from app.core.security.sessions import open_session
 from app.db.session import bind_platform
 from app.models import User
 from app.schemas.auth import (
@@ -67,19 +66,6 @@ def _code_matches(db: Session, user: User, code: str) -> bool:
         db.commit()
         return True
     return False
-
-
-def _issue_tokens(user: User) -> TokenResponse:
-    access_token = create_access_token(
-        subject=str(user.id),
-        organization_id=user.organization_id,
-        extra_claims={"role": user.role},
-    )
-    refresh_token = create_refresh_token(
-        subject=str(user.id),
-        organization_id=user.organization_id,
-    )
-    return TokenResponse(access_token=access_token, refresh_token=refresh_token)
 
 
 @router.get("/status", response_model=MfaStatusResponse)
@@ -249,4 +235,4 @@ def verify_login(
         organization_id=user.organization_id,
         ip_address=client_address(request),
     )
-    return _issue_tokens(user)
+    return open_session(db, user)

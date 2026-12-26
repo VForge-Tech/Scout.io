@@ -30,6 +30,7 @@ class Chatbot(Base):
         onupdate=func.now(),
         nullable=False,
     )
+    deletion_id = Column(UUID(as_uuid=True), nullable=True)  # set: hidden, see core/trash.py
 
     organization = relationship("Organization", back_populates="chatbots")
     policies = relationship("Policy", back_populates="chatbot", cascade="all, delete-orphan")

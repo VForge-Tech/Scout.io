@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_db_with_org
+from app.core import trash
 from app.core.knowledge.engine import KnowledgeEngine
 from app.db.session import release_connection
 from app.models import Chatbot, Policy, User
@@ -41,7 +42,7 @@ def debug_retrieve(
             Policy.organization_id == user.organization_id,
         )
         .all()
-    )
+    ) + trash.deleted_sources(db, user.organization_id)
 
     engine = KnowledgeEngine()
     reranker_enabled = (

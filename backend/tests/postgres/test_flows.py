@@ -1,5 +1,6 @@
 """Requests end to end as the application role, with pgvector as the store."""
 
+from datetime import datetime, timezone
 from uuid import uuid4
 
 import pytest
@@ -8,8 +9,9 @@ from sqlalchemy import text
 from app.core.knowledge.engine import KnowledgeEngine
 from app.db.session import org_session, platform_session
 from app.domain.offboarding.service import OffboardingService
-from app.models import LLMUsage, Message, Organization, User
+from app.models import BackgroundJob, LLMUsage, Message, Organization, User
 from app.tasks import embedding_tasks
+from tests.worker import work
 
 
 def _register(client, name):
@@ -61,6 +63,15 @@ def test_two_tenants_from_registration_to_answer(client, pgvector):
         assert db.query(LLMUsage).count() >= 1
 
     assert client.delete(f"{base}/{source}", headers=a).status_code == 204
+    assert client.post(f"{base}/{source}/restore", headers=b).status_code == 404
+    assert client.post(f"{base}/{source}/restore", headers=a).status_code == 200
+    assert client.delete(f"{base}/{source}", headers=a).status_code == 204
+    # Removing the chatbot removes what had been deleted before it as well.
+    assert client.delete(f"/api/v1/chatbots/{bot}", headers=a).status_code == 204
+    with platform_session() as db:
+        db.query(BackgroundJob).update({"due_at": datetime.now(timezone.utc)})
+        db.commit()
+    assert "trash.remove done" in work()
     with platform_session() as db:
         assert db.execute(text("SELECT count(*) FROM knowledge_vectors")).scalar() == 0
 
