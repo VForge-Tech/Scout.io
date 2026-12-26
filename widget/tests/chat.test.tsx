@@ -56,6 +56,22 @@ describe('a visitor on a customer site', () => {
     expect(run.paths).toEqual(['sessions', 'messages/stream']);
   });
 
+  it('shows bold text and lists without the Markdown signs, and never HTML', async () => {
+    const reply = 'We repair:\n* **Zip:** 450 rupees\n- 2 * 3 ** 4\n### Note\n<img src=x>';
+    const run = start((path) =>
+      path === 'sessions' ? json({ session_id: 's', token: 't' }) : sse({ type: 'done', reply }),
+    );
+    destroy = run.destroy;
+    ask('What do you repair? **now**');
+    const bold = await screen().findByText('Zip:');
+    expect(bold.tagName).toBe('STRONG');
+    expect(bold.parentElement!.textContent).toBe(
+      'We repair:\n\u2022 Zip: 450 rupees\n\u2022 2 * 3 ** 4\nNote\n<img src=x>',
+    );
+    expect(widgetRoot().querySelector('img')).toBeNull();
+    expect(screen().getByText('What do you repair? **now**')).toBeTruthy();
+  });
+
   it('tells the server who the visitor is when the site says so', async () => {
     const run = start(() => json({ session_id: 's', token: 't' }), { customerId: 'c-42' });
     destroy = run.destroy;

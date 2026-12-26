@@ -3,10 +3,12 @@
 How to put a Scout.io chatbot on your website. It takes a chatbot, something for it to
 answer from, and a few lines of HTML.
 
-The pictures were taken on 2026-12-26 with the invented shop in
-[examples/website](examples/website/index.html). That server ran with a **test model**, so
-its answers read `[mock] Load-test reply for: ...`. With a real model the answer to the
-question appears there.
+The pictures were taken on 2026-12-26 with invented shops: the forms with a bookshop
+([examples/website](examples/website/index.html)), the chats with the outdoor shop of the
+[public demo](https://vforge-tech.github.io/Scout.io/). The answers in them come from a real
+model. You can ask that chatbot yourself on the
+[sample shop](https://vforge-tech.github.io/Scout.io/sample-shop/); if nobody used it for a
+while, the first answer can take up to two minutes.
 
 **Contents:** [Before you start](#before-you-start) ·
 [1 Account](#1-create-an-account) · [2 Chatbot](#2-create-a-chatbot) ·
@@ -19,9 +21,9 @@ question appears there.
 
 You need the address of a running Scout.io server.
 
-**There is no public Scout.io server yet.** The pages at
-<https://vforge-tech.github.io/Scout.io/> can be opened, but signing up and chatting need a
-server behind them. Until there is one, run your own:
+**The public server is only a demo.** At <https://vforge-tech.github.io/Scout.io/> you can
+look around and chat with the sample chatbots, but not sign up or add your own. For your own
+chatbot you need your own server:
 
 - on your computer: [local development](docs/getting-started/local-development.md)
 - on the internet: [demo deployment](docs/getting-started/demo-deployment.md)

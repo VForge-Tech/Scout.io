@@ -2,7 +2,7 @@
 
 This is a sample document. Fernhill Outdoor is an invented shop.
 
-You can return an unused item within 30 days of delivery. It must have its tags and original packaging. Start a return from the order page or by writing to support with the order number.
+You can return an unused item within 30 days of delivery. It must have its tags and original packaging. Used items cannot be returned. Start a return from the order page or by writing to support with the order number.
 
 These items cannot be returned unless they are faulty: water bottles and hydration bladders that have been opened, underwear and base layers worn against the skin, gift cards, and items marked "final sale".
 

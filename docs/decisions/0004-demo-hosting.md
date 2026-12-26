@@ -52,6 +52,6 @@ hard ceiling, and is the safest way to begin.
 - [x] Clear messages for cap reached, cold start and outage
 - [x] The page says it is a demo with sample documents; nothing is mocked and presented as live
 - [x] `/metrics` and `/docs` are deliberately exposed or not: `/docs` yes, `/metrics` no
-- [ ] The dashboard and widget work from the published origin on a phone (checked locally at phone size under the same path; the hosted check needs the service)
-- [ ] The caller's address is right behind the host's proxies ([how](../getting-started/demo-deployment.md#public-demo-on-render))
+- [ ] The dashboard and widget work from the published origin on a phone (the widget answered there at phone size in a desktop browser on 2026-12-26; a real phone is still to be tried)
+- [x] The caller's address is right behind the host's proxies ([how](../getting-started/demo-deployment.md#public-demo-on-render); measured from one network)
 - [ ] The sample questions get good answers from the real model

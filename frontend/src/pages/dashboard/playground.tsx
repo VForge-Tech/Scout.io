@@ -4,6 +4,7 @@ import { DEMO_QUESTIONS } from '../../lib/demo';
 import { asApiError } from '../../lib/errors';
 import DashboardLayout from '../../components/DashboardLayout';
 import { Field, Notice, PageHeader } from '../../components/ui';
+import { formatReply } from '../../lib/reply';
 
 interface PlaygroundChatbot {
   id: string;
@@ -120,7 +121,7 @@ export default function Playground() {
               <div key={i} className={`flex ${message.role === 'user' ? 'justify-end' : 'justify-start'}`}>
                 <p className={`max-w-[80%] whitespace-pre-wrap break-words rounded-lg px-4 py-2 text-sm ${message.role === 'user' ? 'bg-amber-700 text-white' : 'border bg-white'}`}>
                   <span className="sr-only">{message.role === 'user' ? 'You: ' : 'Answer: '}</span>
-                  {message.content || '...'}
+                  {message.role === 'user' ? message.content : formatReply(message.content.trimEnd() || '...')}
                 </p>
               </div>
             ))}
