@@ -1,15 +1,18 @@
 """What SQLite cannot show: several relays, workers and requests at once."""
 
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
 from app.core import jobs
+from app.core.billing import razorpay_client
 from app.db.session import SessionLocal, org_session, platform_session
 from app.models import BackgroundJob, Chatbot, Organization
 from app.tasks.embedding_tasks import request_sync
 from app.models import KnowledgeSource
+from tests.test_billing import FakeRazorpay
 
 
 @pytest.fixture
@@ -107,6 +110,33 @@ def test_copies_of_a_request_at_once_make_one_row(client):
     assert len({r.json()["id"] for r in answers}) == 1
     with platform_session() as db:
         assert db.query(Chatbot).count() == 1
+
+
+def test_checkouts_at_once_start_one_subscription(client, monkeypatch):
+    account = client.post(
+        "/api/v1/auth/register",
+        json={"email": "a@example.com", "password": "testpass123", "organization_name": "Acme"},
+    ).json()
+    headers = {"Authorization": f"Bearer {account['access_token']}"}
+    razorpay = FakeRazorpay(monkeypatch)
+    create = razorpay.create_subscription
+
+    def slowly(**kwargs):
+        time.sleep(0.3)  # long enough for the others to look meanwhile
+        return create(**kwargs)
+
+    monkeypatch.setattr(razorpay_client, "create_subscription", slowly)
+    answers = _together(
+        4,
+        lambda _: client.post(
+            "/api/v1/organizations/me/billing/checkout-session",
+            json={"plan": "growth"},
+            headers=headers,
+        ),
+    )
+    assert [a.status_code for a in answers] == [200] * 4
+    assert {a.json()["subscription_id"] for a in answers} == {"sub_1"}
+    assert razorpay.created == ["growth"]
 
 
 def test_an_organization_cannot_see_or_add_jobs_of_another():
