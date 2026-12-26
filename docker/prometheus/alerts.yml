@@ -97,3 +97,108 @@ groups:
           description: "Fallback triggers are {{ $value | humanizePercentage }} of chat requests; providers may be degraded."
           grafana_dashboard: "LLM Providers"
           grafana_url: "http://grafana:3000/d/scout-llm"
+
+  # Objectives over 30 days: 99.5% of requests do not fail, and 95% of those that do
+  # not wait for a model are answered within 0.5 s. An alert compares how fast the
+  # allowed share is being used up with even use; it needs a long and a short window, so
+  # that it is neither nervous nor late. See docs/operations/monitoring-observability.md.
+  - name: scout-objectives
+    rules:
+      - record: scout:requests_failed:ratio_5m
+        expr: |
+          sum(rate(scout_http_requests_total{status=~"5.."}[5m]))
+          / sum(rate(scout_http_requests_total[5m]))
+      - record: scout:requests_slow:ratio_5m
+        expr: |
+          1 - sum(rate(scout_http_request_duration_seconds_bucket{le="0.5", path!~".*/(messages|stream|retrieve|uploads|test).*"}[5m]))
+          / sum(rate(scout_http_request_duration_seconds_count{path!~".*/(messages|stream|retrieve|uploads|test).*"}[5m]))
+      - record: scout:requests_failed:ratio_30m
+        expr: |
+          sum(rate(scout_http_requests_total{status=~"5.."}[30m]))
+          / sum(rate(scout_http_requests_total[30m]))
+      - record: scout:requests_slow:ratio_30m
+        expr: |
+          1 - sum(rate(scout_http_request_duration_seconds_bucket{le="0.5", path!~".*/(messages|stream|retrieve|uploads|test).*"}[30m]))
+          / sum(rate(scout_http_request_duration_seconds_count{path!~".*/(messages|stream|retrieve|uploads|test).*"}[30m]))
+      - record: scout:requests_failed:ratio_1h
+        expr: |
+          sum(rate(scout_http_requests_total{status=~"5.."}[1h]))
+          / sum(rate(scout_http_requests_total[1h]))
+      - record: scout:requests_slow:ratio_1h
+        expr: |
+          1 - sum(rate(scout_http_request_duration_seconds_bucket{le="0.5", path!~".*/(messages|stream|retrieve|uploads|test).*"}[1h]))
+          / sum(rate(scout_http_request_duration_seconds_count{path!~".*/(messages|stream|retrieve|uploads|test).*"}[1h]))
+      - record: scout:requests_failed:ratio_6h
+        expr: |
+          sum(rate(scout_http_requests_total{status=~"5.."}[6h]))
+          / sum(rate(scout_http_requests_total[6h]))
+      - record: scout:requests_slow:ratio_6h
+        expr: |
+          1 - sum(rate(scout_http_request_duration_seconds_bucket{le="0.5", path!~".*/(messages|stream|retrieve|uploads|test).*"}[6h]))
+          / sum(rate(scout_http_request_duration_seconds_count{path!~".*/(messages|stream|retrieve|uploads|test).*"}[6h]))
+      - alert: RequestsFailingFast
+        expr: |
+          scout:requests_failed:ratio_1h > 14.4 * 0.005
+          and scout:requests_failed:ratio_5m > 14.4 * 0.005
+          and sum(increase(scout_http_requests_total[1h])) > 100
+        for: 2m
+        labels:
+          severity: critical
+          team: platform
+        annotations:
+          summary: "Many requests fail"
+          description: "{{ $value | humanizePercentage }} of the requests of the last 1h failed. At this rate the allowance of 30 days is gone in two days."
+          grafana_dashboard: "Requests"
+          grafana_url: "http://grafana:3000/d/scout-requests"
+      - alert: RequestsFailingSlowly
+        expr: |
+          scout:requests_failed:ratio_6h > 6 * 0.005
+          and scout:requests_failed:ratio_30m > 6 * 0.005
+          and sum(increase(scout_http_requests_total[6h])) > 100
+        for: 2m
+        labels:
+          severity: warning
+          team: platform
+        annotations:
+          summary: "More requests fail than the objective allows"
+          description: "{{ $value | humanizePercentage }} of the requests of the last 6h failed. At this rate the allowance of 30 days is gone in five days."
+          grafana_dashboard: "Requests"
+          grafana_url: "http://grafana:3000/d/scout-requests"
+      - alert: RequestsSlow
+        expr: |
+          scout:requests_slow:ratio_6h > 6 * 0.05
+          and scout:requests_slow:ratio_30m > 6 * 0.05
+          and sum(increase(scout_http_requests_total[6h])) > 100
+        for: 2m
+        labels:
+          severity: warning
+          team: platform
+        annotations:
+          summary: "Requests are slower than the objective allows"
+          description: "{{ $value | humanizePercentage }} of the requests of the last 6h took longer than 0.5 s. At this rate the allowance of 30 days is gone in five days."
+          grafana_dashboard: "Requests"
+          grafana_url: "http://grafana:3000/d/scout-requests"
+
+  - name: scout-backup
+    rules:
+      # Also when nothing reports: an installation without backups should say so.
+      - alert: BackupMissing
+        expr: |
+          time() - max(scout_backup_last_success_timestamp_seconds) > 26 * 3600
+          or absent(scout_backup_last_success_timestamp_seconds)
+        for: 30m
+        labels:
+          severity: critical
+          team: platform
+        annotations:
+          summary: "There is no backup from the last 26 hours"
+          description: "Read the log of the backup container, or start it: docker compose logs backup. See docs/operations/disaster-recovery.md."
+
+      - alert: BackupFailed
+        expr: max(scout_backup_last_attempt_failed) > 0
+        labels:
+          severity: warning
+          team: platform
+        annotations:
+          summary: "The newest backup failed"
+          description: "The log of the backup container says why. The one before it is still there."

@@ -46,6 +46,8 @@ jobs:
           context: .
           file: backend/Dockerfile
           push: true
+          sbom: true
+          provenance: mode=max
           tags: |
             ${{ steps.ns.outputs.image_base }}/backend:${{ github.sha }}
             ${{ steps.ns.outputs.image_base }}/backend:latest
@@ -57,7 +59,10 @@ jobs:
         with:
           context: .
           file: frontend/Dockerfile
+          build-args: NEXT_PUBLIC_API_URL=/
           push: true
+          sbom: true
+          provenance: mode=max
           tags: |
             ${{ steps.ns.outputs.image_base }}/frontend:${{ github.sha }}
             ${{ steps.ns.outputs.image_base }}/frontend:latest
@@ -70,6 +75,8 @@ jobs:
           context: .
           file: widget/Dockerfile
           push: true
+          sbom: true
+          provenance: mode=max
           tags: |
             ${{ steps.ns.outputs.image_base }}/widget:${{ github.sha }}
             ${{ steps.ns.outputs.image_base }}/widget:latest

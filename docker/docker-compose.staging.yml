@@ -24,9 +24,13 @@
 #   secret/scout-io/staging/razorpay_webhook_secret
 
 services:
+  # Optional (profile "vault"). It has to be initialised and unsealed by hand.
   vault:
     image: hashicorp/vault:1.15
+    profiles: ["vault"]
+    command: server
     environment:
+      VAULT_ADDR: "http://127.0.0.1:8200"  # for the health check
       VAULT_LOCAL_CONFIG: '{"backend": {"file": {"path": "/vault/file"}}, "listener": {"tcp": {"address": "0.0.0.0:8200", "tls_disable": true}}}'
       VAULT_API_ADDR: "http://vault:8200"
       VAULT_CLUSTER_ADDR: "https://vault:8201"
@@ -70,7 +74,7 @@ services:
     restart: always
 
   qdrant:
-    image: qdrant/qdrant:latest
+    image: qdrant/qdrant:v1.21.0
     volumes:
       - staging_qdrant_data:/qdrant/storage
     restart: always
@@ -79,10 +83,13 @@ services:
     build:
       context: ..
       dockerfile: backend/Dockerfile
-    image: ghcr.io/${IMAGE_NAMESPACE:-scout-io}/backend:${IMAGE_TAG:-latest}
+    image: ghcr.io/${IMAGE_NAMESPACE:-vforge-tech/scout.io}/backend:${IMAGE_TAG:-latest}
     environment:
       - UPLOAD_DIR=/data/uploads
       - DEPLOYMENT_ENV=staging
+      - SENTRY_DSN=${SENTRY_DSN:-}
+      - OTEL_EXPORTER_OTLP_ENDPOINT=${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      - RELEASE=${IMAGE_TAG:-latest}
       - DEBUG=false
       - TRUSTED_PROXY_COUNT=1
       - VAULT_ADDR=http://vault:8200
@@ -96,6 +103,12 @@ services:
       - JWT_SECRET=${STAGING_JWT_SECRET:-staging-jwt-secret-min-32-chars-long!!}
       - BILLING_ENABLED=true
       - CORS_ORIGINS=${STAGING_CORS_ORIGINS:-["https://staging.scout.io"]}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/health/ready', timeout=5)"]
+      interval: 10s
+      timeout: 6s
+      retries: 3
+      start_period: 180s  # migrations run first
     volumes:
       - staging_uploads:/data/uploads
     depends_on:
@@ -105,8 +118,6 @@ services:
         condition: service_healthy
       qdrant:
         condition: service_started
-      vault:
-        condition: service_healthy
     restart: always
     deploy:
       resources:
@@ -122,15 +133,14 @@ services:
       context: ..
       dockerfile: frontend/Dockerfile
       args:
-        NEXT_PUBLIC_API_URL: ${STAGING_API_URL:-https://staging.scout.io}
-        NEXT_PUBLIC_WS_URL: ${STAGING_WS_URL:-wss://staging.scout.io/ws}
-    image: ghcr.io/${IMAGE_NAMESPACE:-scout-io}/frontend:${IMAGE_TAG:-latest}
+        NEXT_PUBLIC_API_URL: /  # the same address as the dashboard
+    image: ghcr.io/${IMAGE_NAMESPACE:-vforge-tech/scout.io}/frontend:${IMAGE_TAG:-latest}
     depends_on:
       - backend
     restart: always
 
   nginx:
-    image: nginx:alpine
+    image: nginx:1.30-alpine
     ports:
       - "${STAGING_HTTP_PORT:-8080}:80"
       - "${STAGING_HTTPS_PORT:-8443}:443"
@@ -146,11 +156,14 @@ services:
     build:
       context: ..
       dockerfile: backend/Dockerfile
-    image: ghcr.io/${IMAGE_NAMESPACE:-scout-io}/backend:${IMAGE_TAG:-latest}
+    image: ghcr.io/${IMAGE_NAMESPACE:-vforge-tech/scout.io}/backend:${IMAGE_TAG:-latest}
     command: celery -A app.celery_app worker -Q ingestion --loglevel=info
     environment:
       - UPLOAD_DIR=/data/uploads
       - DEPLOYMENT_ENV=staging
+      - SENTRY_DSN=${SENTRY_DSN:-}
+      - OTEL_EXPORTER_OTLP_ENDPOINT=${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      - RELEASE=${IMAGE_TAG:-latest}
       - VAULT_ADDR=http://vault:8200
       - VAULT_TOKEN=${STAGING_VAULT_TOKEN:-staging-root-token}
       - DATABASE_URL=postgresql://scout_app:${STAGING_APP_DB_PASSWORD:-staging-app-changeme}@postgres:5432/${STAGING_POSTGRES_DB:-scout_staging}
@@ -166,8 +179,6 @@ services:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
-      vault:
-        condition: service_healthy
     restart: always
     deploy:
       resources:
@@ -180,10 +191,13 @@ services:
     build:
       context: ..
       dockerfile: backend/Dockerfile
-    image: ghcr.io/${IMAGE_NAMESPACE:-scout-io}/backend:${IMAGE_TAG:-latest}
+    image: ghcr.io/${IMAGE_NAMESPACE:-vforge-tech/scout.io}/backend:${IMAGE_TAG:-latest}
     command: celery -A app.celery_app worker -Q celery,webhooks,billing,analytics --loglevel=info
     environment:
       - DEPLOYMENT_ENV=staging
+      - SENTRY_DSN=${SENTRY_DSN:-}
+      - OTEL_EXPORTER_OTLP_ENDPOINT=${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      - RELEASE=${IMAGE_TAG:-latest}
       - VAULT_ADDR=http://vault:8200
       - VAULT_TOKEN=${STAGING_VAULT_TOKEN:-staging-root-token}
       - DATABASE_URL=postgresql://scout_app:${STAGING_APP_DB_PASSWORD:-staging-app-changeme}@postgres:5432/${STAGING_POSTGRES_DB:-scout_staging}
@@ -196,8 +210,6 @@ services:
       postgres:
         condition: service_healthy
       rabbitmq:
-        condition: service_healthy
-      vault:
         condition: service_healthy
     restart: always
     deploy:
@@ -224,8 +236,39 @@ services:
       retries: 10
       start_period: 30s
 
+  # Profile "backup"; needs the S3_ values in docker/.env.
+  backup:
+    build:
+      context: ./backup
+      args:
+        POSTGRES_VERSION: ${POSTGRES_VERSION:-16}
+    environment:
+      - S3_ENDPOINT=${S3_ENDPOINT:-}
+      - S3_BUCKET=${S3_BUCKET:-}
+      - S3_ACCESS_KEY=${S3_ACCESS_KEY:-}
+      - S3_SECRET_KEY=${S3_SECRET_KEY:-}
+      - S3_REGION=${S3_REGION:-us-east-1}
+      - S3_PREFIX=${S3_PREFIX:-scout-staging-backups}
+      - POSTGRES_HOST=postgres
+      - POSTGRES_USER=${STAGING_POSTGRES_USER:-scout}
+      - POSTGRES_PASSWORD=${STAGING_POSTGRES_PASSWORD:-staging-changeme}
+      - POSTGRES_DB=${STAGING_POSTGRES_DB:-scout_staging}
+      - QDRANT_URL=http://qdrant:6333
+      - QDRANT_COLLECTION=${QDRANT_COLLECTION:-scout_knowledge}
+      - CRON_SCHEDULE=${BACKUP_CRON_SCHEDULE:-0 3 * * *}
+      - BACKUP_ON_START=${BACKUP_ON_START:-auto}
+    volumes:
+      - staging_uploads:/uploads
+      - staging_backup_work:/backup
+    profiles: ["backup"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: always
+
 volumes:
   staging_uploads:
+  staging_backup_work:
   staging_postgres_data:
   staging_redis_data:
   staging_rabbitmq_data:

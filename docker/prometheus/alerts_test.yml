@@ -1,0 +1,90 @@
+# promtool test rules docker/prometheus/alerts_test.yml
+rule_files:
+  - alerts.yml
+evaluation_interval: 1m
+
+tests:
+  # One request in ten fails: 20 times what the objective allows.
+  - interval: 1m
+    input_series:
+      - series: 'scout_http_requests_total{method="GET", path="/a", status="200"}'
+        values: "0+90x120"
+      - series: 'scout_http_requests_total{method="GET", path="/a", status="500"}'
+        values: "0+10x120"
+      - series: 'scout_backup_last_success_timestamp_seconds'
+        values: "0x120"
+    promql_expr_test:
+      - expr: round(scout:requests_failed:ratio_1h, 0.001)
+        eval_time: 90m
+        exp_samples:
+          - labels: "{}"
+            value: 0.1
+    alert_rule_test:
+      - eval_time: 90m
+        alertname: RequestsFailingFast
+        exp_alerts:
+          - exp_labels: {severity: critical, team: platform}
+            exp_annotations:
+              summary: "Many requests fail"
+              description: "10% of the requests of the last 1h failed. At this rate the allowance of 30 days is gone in two days."
+              grafana_dashboard: "Requests"
+              grafana_url: "http://grafana:3000/d/scout-requests"
+
+  # The same share of very few requests wakes nobody.
+  - interval: 1m
+    input_series:
+      - series: 'scout_http_requests_total{method="GET", path="/a", status="200"}'
+        values: "0+0.9x120"
+      - series: 'scout_http_requests_total{method="GET", path="/a", status="500"}'
+        values: "0+0.1x120"
+    alert_rule_test:
+      - eval_time: 90m
+        alertname: RequestsFailingFast
+        exp_alerts: []
+
+  # Slow answers of a model are not slow requests.
+  - interval: 1m
+    input_series:
+      - series: 'scout_http_requests_total{method="GET", path="/a", status="200"}'
+        values: "0+100x500"
+      - series: 'scout_http_request_duration_seconds_bucket{method="GET", path="/a", le="0.5"}'
+        values: "0+100x500"
+      - series: 'scout_http_request_duration_seconds_count{method="GET", path="/a"}'
+        values: "0+100x500"
+      - series: 'scout_http_request_duration_seconds_bucket{method="POST", path="/api/v1/widget/messages", le="0.5"}'
+        values: "0+0x500"
+      - series: 'scout_http_request_duration_seconds_count{method="POST", path="/api/v1/widget/messages"}'
+        values: "0+100x500"
+    alert_rule_test:
+      - eval_time: 480m
+        alertname: RequestsSlow
+        exp_alerts: []
+
+  # The last good backup was at 0 h. Fine at 25 h, reported at 27 h.
+  - interval: 10m
+    input_series:
+      - series: 'scout_backup_last_success_timestamp_seconds{instance="backup:9100"}'
+        values: "0x200"
+    alert_rule_test:
+      - eval_time: 25h
+        alertname: BackupMissing
+        exp_alerts: []
+      - eval_time: 27h
+        alertname: BackupMissing
+        exp_alerts:
+          - exp_labels: {severity: critical, team: platform}
+            exp_annotations:
+              summary: "There is no backup from the last 26 hours"
+              description: "Read the log of the backup container, or start it: docker compose logs backup. See docs/operations/disaster-recovery.md."
+
+  # No backup container at all.
+  - interval: 1m
+    input_series: []
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: BackupMissing
+        exp_alerts:
+          - exp_labels: {severity: critical, team: platform}
+            exp_annotations:
+              summary: "There is no backup from the last 26 hours"
+              description: "Read the log of the backup container, or start it: docker compose logs backup. See docs/operations/disaster-recovery.md."

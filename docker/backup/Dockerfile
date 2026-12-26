@@ -1,24 +1,15 @@
-# Backup + restore container for Scout.io.
+# Backup and restore of PostgreSQL, Qdrant and uploaded files.
 #
-# Based on the postgres image so pg_dump / pg_restore are guaranteed to match
-# the production Postgres major version (16). Adds the AWS CLI v2 for uploads to
-# any S3-compatible object store and cron for the nightly schedule.
-FROM postgres:16-alpine
+# pg_dump must not be older than the server it reads: build with
+# --build-arg POSTGRES_VERSION=17 for a newer server.
+ARG POSTGRES_VERSION=16
+FROM postgres:${POSTGRES_VERSION}-alpine
 
-RUN apk add --no-cache \
-        aws-cli \
-        curl \
-        docker-cli \
-        docker-cli-compose \
-        tzdata \
-    && mkdir -p /scripts /backup
+RUN apk add --no-cache aws-cli curl python3 tar tzdata
 
-COPY backup.sh restore.sh entrypoint.sh /scripts/
-RUN chmod +x /scripts/backup.sh /scripts/restore.sh /scripts/entrypoint.sh
+COPY lib.sh backup.sh restore.sh entrypoint.sh /scripts/
+RUN chmod +x /scripts/*.sh && mkdir -p /backup /metrics
 
-# Used by cron (set via env, default UTC)
-ENV TZ=UTC \
-    CRON_SCHEDULE="0 3 * * *" \
-    BACKUP_ON_START=true
-
+ENV TZ=UTC
+EXPOSE 9100
 ENTRYPOINT ["/scripts/entrypoint.sh"]
