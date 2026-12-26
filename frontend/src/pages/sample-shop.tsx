@@ -56,7 +56,7 @@ export default function SampleShop() {
           </ul>
           <p className="mt-8 text-green-900">
             Questions? Open the chat in the corner. If the server was asleep, the first answer can
-            take about a minute.
+            take up to two minutes.
           </p>
           {failed && <p className="mt-4 text-red-700">The chat widget could not be loaded.</p>}
         </div>

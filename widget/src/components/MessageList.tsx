@@ -1,5 +1,6 @@
 import React from 'react';
 import { useTheme } from './ThemeProvider';
+import { formatReply } from '../lib/reply';
 
 export interface Message {
   id: string;
@@ -53,7 +54,9 @@ const MessageBubble: React.FC<{ message: Message; theme: ReturnType<typeof useTh
         }
       `}</style>
       <div style={bubbleStyle}>
-        {message.content}
+        <div style={{ whiteSpace: 'pre-wrap' }}>
+          {isUser ? message.content : formatReply(message.content.trimEnd())}
+        </div>
         <div style={timeStyle}>
           {message.timestamp.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
         </div>

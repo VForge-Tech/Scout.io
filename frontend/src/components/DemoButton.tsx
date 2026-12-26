@@ -32,7 +32,7 @@ export default function DemoButton() {
       <div aria-live="polite" className="mt-3 text-sm min-h-[2.5rem]">
         {state === 'waking' && (
           <p className="text-gray-600">
-            The server was asleep and is starting. This can take about a minute.
+            The server was asleep and is starting. This can take up to two minutes.
           </p>
         )}
         {error && <p className="text-red-700">{error}</p>}

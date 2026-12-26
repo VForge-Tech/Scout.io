@@ -8,9 +8,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /
 RUN pip install --no-cache-dir uv
 
 COPY backend/requirements.txt .
-RUN uv pip install --system --no-cache -r requirements.txt
+# Compiled here, or every start of a container compiles all libraries again.
+RUN uv pip install --system --no-cache --compile-bytecode -r requirements.txt
 
 COPY backend/ .
+RUN python -m compileall -q app alembic scripts
 
 EXPOSE 8000
 

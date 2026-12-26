@@ -103,10 +103,10 @@ export function renewSession(rejected: string | null): Promise<boolean> {
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
- * Start a demo session. A free server sleeps when nobody uses it and takes about
- * a minute to start, so failures to connect are tried again for `patienceMs`.
+ * Start a demo session. A free server sleeps when nobody uses it and takes up to
+ * two minutes to start, so failures to connect are tried again for `patienceMs`.
  */
-export async function enterDemo(patienceMs = 120_000, waitMs = 3_000): Promise<void> {
+export async function enterDemo(patienceMs = 240_000, waitMs = 3_000): Promise<void> {
   const deadline = Date.now() + patienceMs;
   for (;;) {
     let res: Response | null = null;
