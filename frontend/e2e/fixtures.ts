@@ -56,7 +56,7 @@ export const DATA: Record<string, unknown> = {
   ],
   '/policies': [policy('p2', null, 'No internal words')],
   '/analytics/organization': {
-    total_sessions: 40, active_sessions: 2, total_messages: 200, total_tokens: 24000, total_chatbots: 3, active_chatbots: 2,
+    total_sessions: 40, total_messages: 200, total_tokens: 24000, total_chatbots: 3, active_chatbots: 2,
   },
   '/analytics/organization/daily': [usage('2026-12-01', 'b1'), usage('2026-12-01', 'b2'), usage('2026-12-02', 'b1')],
   '/analytics/sources': [{ source_id: 's1', retrieval_count: 12, sync_success_count: 2, sync_failure_count: 1 }],
