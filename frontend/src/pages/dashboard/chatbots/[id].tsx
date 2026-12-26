@@ -93,8 +93,8 @@ export default function ChatbotEdit() {
       setError('');
       const [bot, srcs, pols] = await Promise.all([
         api.get<Chatbot>(`/chatbots/${chatbotId}`),
-        api.get<KnowledgeSource[]>(`/chatbots/${chatbotId}/knowledge-sources`),
-        api.get<Policy[]>(`/chatbots/${chatbotId}/policies`),
+        api.getAll<KnowledgeSource>(`/chatbots/${chatbotId}/knowledge-sources`),
+        api.getAll<Policy>(`/chatbots/${chatbotId}/policies`),
       ]);
       setChatbot(bot);
       setSources(srcs);
@@ -163,7 +163,7 @@ export default function ChatbotEdit() {
       setSourceUri('');
       setSourceConnector('');
       setShowSourceForm(false);
-      const srcs = await api.get<KnowledgeSource[]>(`/chatbots/${chatbotId}/knowledge-sources`);
+      const srcs = await api.getAll<KnowledgeSource>(`/chatbots/${chatbotId}/knowledge-sources`);
       setSources(srcs);
     } catch (e: any) {
       setSourceError(e.message);
@@ -219,7 +219,7 @@ export default function ChatbotEdit() {
       setPolicyName('');
       setAllowedSourceIds([]);
       setBlockedTerms('');
-      const pols = await api.get<Policy[]>(`/chatbots/${chatbotId}/policies`);
+      const pols = await api.getAll<Policy>(`/chatbots/${chatbotId}/policies`);
       setPolicies(pols);
     } catch (e: any) {
       setPolicyError(e.message);

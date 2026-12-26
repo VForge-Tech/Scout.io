@@ -120,7 +120,7 @@ export default function DashboardAnalytics() {
     try {
       const [me, botList] = await Promise.all([
         api.get<CurrentUser>('/auth/me'),
-        api.get<Chatbot[]>('/chatbots'),
+        api.getAll<Chatbot>('/chatbots'),
       ]);
       setUserRole(me.role);
       setChatbots(botList);
@@ -133,35 +133,12 @@ export default function DashboardAnalytics() {
       const daily = await api.get<DailyAnalyticsRow[]>(`/analytics/organization/daily${qs}`);
       setRows(daily);
 
-      const sourceRows: KnowledgeSource[] = [];
-      const statPromises: Promise<void>[] = [];
-      const statsAcc: Record<string, SourceAnalytics> = {};
-
-      for (const bot of botList) {
-        try {
-          const botSources = await api.get<KnowledgeSource[]>(
-            `/chatbots/${bot.id}/knowledge-sources`,
-          );
-          for (const s of botSources) {
-            sourceRows.push({ ...s, chatbot_id: s.chatbot_id });
-            statPromises.push(
-              api
-                .get<SourceAnalytics>(`/analytics/source/${s.id}`)
-                .then((st) => {
-                  statsAcc[s.id] = st;
-                })
-                .catch(() => {
-                  // source without analytics data
-                }),
-            );
-          }
-        } catch {
-          // skip chatbot whose sources failed to load
-        }
-      }
+      const [sourceRows, stats] = await Promise.all([
+        api.getAll<KnowledgeSource>('/knowledge-sources'),
+        api.get<SourceAnalytics[]>('/analytics/sources'),
+      ]);
       setSources(sourceRows);
-      await Promise.all(statPromises);
-      setSourceStats(statsAcc);
+      setSourceStats(Object.fromEntries(stats.map((s) => [s.source_id, s])));
       setError(null);
     } catch (e: any) {
       setError(e.message || 'Failed to load analytics');

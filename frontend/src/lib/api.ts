@@ -48,7 +48,7 @@ interface RequestOptions {
   formData?: FormData;
 }
 
-async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+async function send(path: string, options: RequestOptions = {}): Promise<Response> {
   const isFormData = !!options.formData;
   const headers: Record<string, string> = {
     ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
@@ -84,14 +84,37 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
     }
     throw new Error(error.detail || 'Request failed');
   }
+  return res;
+}
 
+async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const res = await send(path, options);
   if (res.status === 204) return undefined as T;
   return res.json();
+}
+
+/**
+ * Every row of a list. The API returns pages and names the next one in the
+ * X-Next-Cursor header; without the header the page is the last.
+ */
+async function getAll<T>(path: string): Promise<T[]> {
+  const rows: T[] = [];
+  let next: string | null = null;
+  do {
+    const query: string = next ? `${path.includes('?') ? '&' : '?'}cursor=${encodeURIComponent(next)}` : '';
+    const res = await send(`${path}${query}`);
+    const page = await res.json();
+    if (!Array.isArray(page)) break;
+    rows.push(...page);
+    next = res.headers.get('X-Next-Cursor');
+  } while (next);
+  return rows;
 }
 
 export const api = {
   get: <T>(path: string) => request<T>(path),
   post: <T>(path: string, body?: unknown) => request<T>(path, { method: 'POST', body }),
+  getAll,
   put: <T>(path: string, body?: unknown) => request<T>(path, { method: 'PUT', body }),
   patch: <T>(path: string, body?: unknown) => request<T>(path, { method: 'PATCH', body }),
   delete: <T>(path: string) => request<T>(path, { method: 'DELETE' }),
@@ -168,8 +191,7 @@ export async function streamRequest(
 // Helper for pages that need to fetch arrays with proper error handling
 export async function fetchArray<T>(path: string): Promise<T[]> {
   try {
-    const data = await api.get<T[]>(path);
-    return Array.isArray(data) ? data : [];
+    return await getAll<T>(path);
   } catch (e) {
     console.error(`Failed to fetch ${path}:`, e);
     return [];
