@@ -46,6 +46,9 @@ docker/caddy/
 # Docker
 docker-data/
 
+# Browser tests
+frontend/test-results/
+
 # Local databases and build state
 *.db
 *.tsbuildinfo

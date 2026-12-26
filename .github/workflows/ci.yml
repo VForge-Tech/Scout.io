@@ -131,6 +131,10 @@ jobs:
       - name: Build
         run: npm run build
 
+      # Uses the Chrome of the runner; nothing is downloaded.
+      - name: Every page in a browser
+        run: npm run test:browser
+
   widget:
     name: Widget (vitest + typecheck)
     runs-on: ubuntu-latest

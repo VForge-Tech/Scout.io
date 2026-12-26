@@ -46,7 +46,7 @@ TEST_POSTGRES_URL=postgresql+psycopg2://postgres:postgres@localhost:5432/postgre
   python -m pytest tests/postgres -q              # real PostgreSQL with pgvector
 
 # Frontend and widget (Node 22)
-cd frontend && npm ci && npm test && npm run typecheck && npm run build
+cd frontend && npm ci && npm test && npm run typecheck && npm run build && npm run test:browser
 cd widget   && npm ci && npm test && npm run lint && npm run build
 ```
 
