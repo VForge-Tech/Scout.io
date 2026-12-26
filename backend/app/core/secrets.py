@@ -202,12 +202,10 @@ class SecretManager:
                 self._cache[key] = value
                 return value
 
-            # If Vault is required but secret not found, raise error
+            # Production never falls back to the environment. A missing secret is an
+            # error only for get_secret_or_raise; the others are optional.
             if self.require_vault:
-                raise RuntimeError(
-                    f"Required secret '{key}' not found in Vault at {vault_path}. "
-                    f"Ensure secret is provisioned in Vault."
-                )
+                return default
 
         # Fallback to environment variable
         env_key = key.upper()

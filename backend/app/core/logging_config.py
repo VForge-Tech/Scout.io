@@ -1,40 +1,99 @@
+"""One JSON line per event, with what it belongs to and without secrets."""
+
 import json
 import logging
+import re
 import sys
-import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import datetime, timezone
+
+# A dictionary of its own for each request or job. It is changed in place, because
+# what a worker thread assigns to the variable itself is not seen outside it.
+_context: ContextVar[dict | None] = ContextVar("log_context", default=None)
+
+_SECRETS = (
+    # user:password@ in a URL
+    (re.compile(r"(\b[a-z][a-z0-9+.-]*://[^\s:/@]*):[^\s/@]+@", re.I), r"\1:***@"),
+    (re.compile(r"\b(bearer|basic)\s+[\w.~+/=-]{8,}", re.I), r"\1 ***"),
+    (re.compile(r"\beyJ[\w-]+\.[\w-]+(\.[\w-]*)?"), "***"),  # JSON web tokens
+    # Keys of this application and of the providers it calls
+    (re.compile(r"\b(sk|rk|rzp|whsec|scout|ghp|github_pat|AIza|xox[abp])[_-]?[\w-]{16,}"), r"\1***"),
+    (
+        re.compile(
+            r"""((?:password|passwd|secret|api_?key|access_token|refresh_token|token)["']?\s*[=:]\s*["']?)"""
+            r"""[^\s"',&}]+""",
+            re.I,
+        ),
+        r"\1***",
+    ),
+)
+
+
+def redact(text: str) -> str:
+    for pattern, replacement in _SECRETS:
+        text = pattern.sub(replacement, text)
+    return text
+
+
+@contextmanager
+def log_context(**fields: str) -> Iterator[dict]:
+    """Add the fields to every line logged inside, also from threads it starts through
+    ``contextvars`` (requests do)."""
+    own = dict(fields)
+    token = _context.set(own)
+    try:
+        yield own
+    finally:
+        _context.reset(token)
+
+
+def note(**fields: str) -> None:
+    """Add fields to the current context, if there is one."""
+    current = _context.get()
+    if current is not None:
+        current.update(fields)
+
+
+def current_context() -> dict:
+    return dict(_context.get() or {})
 
 
 class JSONLogFormatter(logging.Formatter):
+    EXTRA = (
+        "trace_id",
+        "organization_id",
+        "user_id",
+        "job_id",
+        "job_kind",
+        "method",
+        "path",
+        "status",
+        "duration_ms",
+        "grafana_link",
+    )
+
     def format(self, record: logging.LogRecord) -> str:
-        log_entry = {
-            "timestamp": datetime.now(timezone.utc).isoformat(),
+        entry = {
+            "timestamp": datetime.fromtimestamp(record.created, timezone.utc).isoformat(),
             "level": record.levelname,
             "logger": record.name,
-            "message": record.getMessage(),
+            "message": redact(record.getMessage()),
             "module": record.module,
             "function": record.funcName,
             "line": record.lineno,
+            **current_context(),
         }
-
-        if hasattr(record, "trace_id"):
-            log_entry["trace_id"] = record.trace_id
-        if hasattr(record, "user_id"):
-            log_entry["user_id"] = record.user_id
-        if hasattr(record, "organization_id"):
-            log_entry["organization_id"] = record.organization_id
-
-        for field in ("method", "path", "status", "duration_ms", "grafana_link"):
+        for field in self.EXTRA:
             if hasattr(record, field):
-                log_entry[field] = getattr(record, field)
-
+                entry[field] = getattr(record, field)
         if record.exc_info and record.exc_info[0]:
-            log_entry["exception"] = self.formatException(record.exc_info)
+            entry["exception"] = redact(self.formatException(record.exc_info))
+        return json.dumps(entry, default=str)
 
-        return json.dumps(log_entry)
 
-
-def setup_logging():
+def setup_logging() -> logging.Logger:
     handler = logging.StreamHandler(sys.stdout)
     handler.setFormatter(JSONLogFormatter())
 
@@ -50,14 +109,3 @@ def setup_logging():
         logger.propagate = False
 
     return root_logger
-
-
-def get_logger(name: str, trace_id: str | None = None, user_id: str | None = None, org_id: str | None = None) -> logging.Logger:
-    logger = logging.getLogger(name)
-    if trace_id:
-        logger = logging.LoggerAdapter(logger, {"trace_id": trace_id})
-    if user_id:
-        logger = logging.LoggerAdapter(logger, {"user_id": user_id})
-    if org_id:
-        logger = logging.LoggerAdapter(logger, {"organization_id": org_id})
-    return logger

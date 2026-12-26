@@ -16,6 +16,7 @@ from app.core.middleware import (
     SecurityHeadersMiddleware,
 )
 from app.core.secrets import init_secret_manager
+from app.core.telemetry import setup_error_reports, setup_traces
 
 settings = get_settings()
 
@@ -32,6 +33,9 @@ init_secret_manager(
     env=_deployment_env,
     require_vault=_require_vault,
 )
+
+
+setup_error_reports()
 
 
 @asynccontextmanager
@@ -70,10 +74,6 @@ app.add_middleware(RequestSizeLimitMiddleware, max_size=10 * 1024 * 1024)
 # Security: Security headers (CSP, HSTS, etc.)
 app.add_middleware(SecurityHeadersMiddleware)
 
-# Tracing
-from app.core.tracing import setup_tracing
-setup_tracing(app)
-
 # Metrics (/metrics + request metrics middleware)
 from app.core.metrics import setup_metrics
 setup_metrics(app)
@@ -89,6 +89,10 @@ app.add_middleware(
     expose_headers=[NEXT_CURSOR, "WWW-Authenticate"],
 )
 
+# Last, so that it is around all the others and their log lines carry its id.
+from app.core.tracing import setup_tracing
+setup_tracing(app)
+
 # Routers
 app.include_router(api_router)
 
@@ -103,6 +107,9 @@ async def no_answer(_request: Request, exc: AIError):
         status_code=503,
         headers={"Retry-After": str(exc.retry_after)},
     )
+
+
+setup_traces("scout-api", app)
 
 
 # Health

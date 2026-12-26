@@ -11,6 +11,7 @@ from kombu import Exchange, Queue
 
 from app.core.config import get_settings
 from app.core.metrics import register_celery_metrics
+from app.core.telemetry import setup_error_reports, setup_traces
 
 settings = get_settings()
 register_celery_metrics()
@@ -70,6 +71,18 @@ def publish(job, queue: str) -> None:
     run_job.apply_async(args=[str(job.id)], queue=queue, retry=False, confirm_timeout=5)
 
 
+@signals.setup_logging.connect
+def _json_logs(**_):
+    from app.core.logging_config import setup_logging
+
+    setup_logging()
+
+
+@signals.celeryd_init.connect
+def _error_reports(**_):
+    setup_error_reports()
+
+
 @signals.worker_ready.connect
 def _start_relay(**_):
     from app.core.jobs import relay_forever
@@ -90,3 +103,4 @@ def _own_connections(**_):
     from app.db.session import engine
 
     engine.dispose(close=False)
+    setup_traces("scout-worker")  # its sending thread does not survive a fork

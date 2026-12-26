@@ -139,7 +139,11 @@ class Settings(BaseSettings):
     # Optional pgvector fallback
     pgvector_enabled: bool = False
 
-    # Observability
+    # Observability. Without an address nothing is sent; see core/telemetry.py.
+    sentry_dsn: str = ""
+    otel_exporter_otlp_endpoint: str = ""
+    # The commit this process was built from, for error reports and traces.
+    release: str = os.getenv("RENDER_GIT_COMMIT", "")
     grafana_base_url: str = "http://grafana:3000"
 
     # Optional Ollama local LLM

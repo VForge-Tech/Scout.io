@@ -73,8 +73,16 @@ is `emit(db, ...)` in `core/webhooks.py`. In tests, `tests/worker.py` does the j
 A `POST` that creates something takes `once: Once = Depends()` (`api/idempotency.py`) and
 calls `once.save(...)` before its first commit.
 
+## Logs, errors and traces
+
+Use `logging.getLogger(__name__)`. `core/logging_config.py` adds the ids of the request or job
+and takes out secrets; do not log what customers write. `core/telemetry.py` sends error
+reports and traces when an address is set. A new library integration there must not send
+prompts, bodies or statement values; `tests/test_telemetry.py` checks it with real events.
+
 ## Settings
 
-Secrets come from Vault or the environment (`app/core/secrets.py`). Only
+Secrets come from Vault or the environment (`app/core/secrets.py`), in production only from
+Vault, where an optional one may be missing. Only
 `backend/.env` is read from disk, and only in development. Tests set
 `SCOUT_DOTENV=off`.

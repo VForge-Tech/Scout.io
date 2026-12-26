@@ -10,6 +10,7 @@ Exposes:
 The ``/metrics`` endpoint is registered on the FastAPI app by ``setup_metrics``.
 """
 
+import json
 import logging
 import threading
 import time
@@ -356,5 +357,10 @@ def grafana_log_link(trace_id: str, base_url: str = None) -> str:
     from urllib.parse import quote
 
     base = base_url or get_settings().grafana_base_url or "http://grafana:3000"
-    query = quote(f'{{job="scout-backend"}} |= "trace_id": "{trace_id}"')
-    return f"{base}/explore?orgId=1&left=now-6h&right=now&query={query}"
+    pane = {
+        "datasource": "scout-loki",
+        "queries": [{"refId": "A", "expr": f'{{service=~".+"}} |= `{trace_id}`'}],
+        "range": {"from": "now-6h", "to": "now"},
+    }
+    panes = quote(json.dumps({"log": pane}, separators=(",", ":")))
+    return f"{base}/explore?schemaVersion=1&orgId=1&panes={panes}"

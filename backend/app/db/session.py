@@ -17,6 +17,7 @@ from sqlalchemy.engine import Connection
 from sqlalchemy.orm import ORMExecuteState, Session, sessionmaker, with_loader_criteria
 
 from app.core.config import get_settings
+from app.core.logging_config import note
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -33,8 +34,13 @@ def _pool_options(url: str) -> dict:
     }
 
 
+# Without hide_parameters an error message holds the values of the statement, which
+# are messages of customers, and ends up in logs and error reports.
 engine = create_engine(
-    settings.database_url, pool_pre_ping=True, **_pool_options(settings.database_url)
+    settings.database_url,
+    pool_pre_ping=True,
+    hide_parameters=True,
+    **_pool_options(settings.database_url),
 )
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
@@ -99,6 +105,8 @@ def show_deleted(session: Session) -> None:
 def _bind(session: Session, org_id: str | None, platform: bool) -> None:
     session.info[_ORG] = org_id
     session.info[_PLATFORM] = platform
+    if org_id:
+        note(organization_id=org_id)
     if session.in_transaction():
         _send_context(session, session.connection())
 

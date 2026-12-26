@@ -25,6 +25,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
+from app.core.logging_config import log_context
 from app.db.session import bind_organization, platform_session, release_connection
 from app.models import BackgroundJob as Job
 
@@ -127,7 +128,11 @@ def enqueue(
         )
         .on_conflict_do_nothing()
     )
-    return job_id if added.rowcount else None
+    if not added.rowcount:
+        return None
+    # The line of the request that added it; the worker logs the same job_id.
+    logger.info("job_added", extra={"job_id": str(job_id), "job_kind": kind})
+    return job_id
 
 
 def revive(db: Session, job_id: UUID) -> bool:
@@ -312,11 +317,12 @@ def _retry_after(attempts: int) -> timedelta:
 
 def run(job_id: UUID) -> str:
     """Do one job. Raises what the job raised, after recording it."""
-    with platform_session() as db:
+    with log_context(job_id=str(job_id)) as context, platform_session() as db:
         claimed = _claim(db, job_id)
         if claimed is None:
             return "skipped"
         kind = KINDS[claimed.kind]
+        context["job_kind"] = kind.name
         if claimed.organization_id:
             bind_organization(db, claimed.organization_id)
         try:
