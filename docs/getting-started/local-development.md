@@ -69,11 +69,12 @@ fallbacks):
 
 ```bash
 cd backend
-python -m pytest tests/ -v --tb=short
+uv pip install -r requirements.txt -r requirements-dev.txt
+python -m pytest tests -q -n auto
 ```
 
-The current suite is **233 passing, 8 skipped** (the skipped tests are
-Postgres-only RLS tests). Coverage includes auth, orgs/users, chatbots,
+Tests ignore `backend/.env`. Current results are in
+[the status page](../plan/STATUS.md). Coverage includes auth, orgs/users, chatbots,
 policies, knowledge sources, widget API, admin, developer portal, the AI/RAG
 pipeline (including SSE streaming), validation/sanitization, analytics, MFA,
 billing, RLS, health checks, onboarding, and load-test hooks.

@@ -24,7 +24,9 @@ scripts/setup_env.sh
 This creates (only if missing) four files:
 
 - `.env` (root — global, mostly documentation + Vault hints)
-- `backend/.env` — the file that actually configures the backend
+- `backend/.env` — the file that actually configures the backend. Variables
+  already set in the shell or container win over it. It is not read when
+  `DEPLOYMENT_ENV=production` or `SCOUT_DOTENV=off`
 - `frontend/.env` — `NEXT_PUBLIC_API_URL` / `NEXT_PUBLIC_WS_URL`
 - `widget/.env` — `SCOUT_API_URL` / `SCOUT_WS_URL`
 
@@ -45,7 +47,8 @@ The complete reference is `backend/.env.example`. Key groups:
 In production, secrets are stored in HashiCorp Vault and fetched at startup.
 `.env` files only carry non-secret configuration and local dev defaults.
 
-Path convention: `secret/scout-io/<environment>/<key>`
+Path convention: `secret/scout-io/<environment>/<key>`, with the secret stored
+under the field `value`.
 
 Required secrets per environment:
 

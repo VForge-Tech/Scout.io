@@ -97,7 +97,8 @@ class Settings(BaseSettings):
     # Docker compose profile selection
     deployment_profile: str = "full"  # "full" or "minimal"
 
-    model_config = {"env_file": ".env", "extra": "allow"}
+    # backend/.env is loaded into the environment by app.core.secrets.
+    model_config = {"extra": "allow"}
 
     def __init__(self, **kwargs):
         # Initialize secret manager before calling parent init
