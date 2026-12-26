@@ -102,7 +102,7 @@ roughly 200 ms inside the pipeline. That is thread-pool queueing.
 | 3 Async | One Celery app on RabbitMQ, retries, dead letters, outbox, webhook delivery | Kill a worker mid-task: no loss, no duplicate |
 | 4 Demo | Public link that is safe to share | Checklist in [decision 0004](../decisions/0004-demo-hosting.md) |
 | 5 AI resilience | Circuit breaker, budgets, evaluation | Provider outage drill; evaluation gate in CI |
-| 6 Frontend | Cookie sessions, accessible and complete states | axe and keyboard checks pass |
+| 6 Frontend | Revocable sessions (cookies once there is a domain), accessible and complete states | axe and keyboard checks pass |
 | 7 Operations | Traces, errors, alerts, staging, rollback, restore drill | Drill reports with dates |
 
 Phase 4 can move ahead of 2 and 3. The demo uses pre-indexed, read-only

@@ -28,7 +28,6 @@ export default function Home() {
     <>
       <Head>
         <title>Scout.io: chatbots that answer from your documents</title>
-        <meta name="viewport" content="width=device-width, initial-scale=1" />
       </Head>
       <main className="min-h-screen bg-gradient-to-br from-amber-50 via-white to-amber-50 px-4 py-12 sm:py-20">
         <div className="max-w-3xl mx-auto">
@@ -52,7 +51,7 @@ export default function Home() {
             <>
               <div className="mt-8 flex flex-wrap items-start gap-4">
                 <DemoButton />
-                <Link href="/sample-shop" className="px-4 py-3 text-lg font-medium text-amber-700 hover:underline">
+                <Link href="/sample-shop" className="px-4 py-3 text-lg font-medium text-amber-700 underline">
                   See the widget on a page
                 </Link>
               </div>
@@ -82,9 +81,9 @@ export default function Home() {
           )}
 
           <p className="mt-12 text-sm text-gray-600">
-            <Link href="/auth/login" className="text-amber-700 hover:underline">Sign in</Link>
+            <Link href="/auth/login" className="text-amber-700 underline">Sign in</Link>
             {' with an account · '}
-            <a href={SOURCE} className="text-amber-700 hover:underline">Source code on GitHub</a>
+            <a href={SOURCE} className="text-amber-700 underline">Source code on GitHub</a>
           </p>
         </div>
       </main>

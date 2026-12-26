@@ -1,6 +1,7 @@
 # 0008 Cookie sessions once there is one site
 
-**State.** Proposed for phase 6. Needs a domain from the owner.
+**State.** Session rows, rotation and logout on the server are done. The cookie waits for a
+domain from the owner.
 
 **Decision.** Move the dashboard from `localStorage` tokens to an `HttpOnly`,
 `Secure`, `SameSite=Lax` refresh cookie with rotation and reuse detection, and a
@@ -12,7 +13,8 @@ another site. Browsers treat that cookie as third-party and increasingly block
 it. Both must share a registrable domain, for example `app.example.com` and
 `api.example.com`.
 
-**Until then.** Access tokens last 30 minutes, refresh tokens are revocable, and
+**Until then.** Access tokens last 30 minutes, also after logout. A refresh token works once,
+and logout or a second use ends the session. The dashboard renews by itself, and
 the content security policy limits what an injected script could do. The widget
 keeps its bearer token: it runs on customers' sites, where cookies would not work.
 

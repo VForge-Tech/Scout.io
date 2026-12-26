@@ -85,7 +85,8 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
-    expose_headers=[NEXT_CURSOR],
+    # The dashboard ends its session only when this header comes with a 401.
+    expose_headers=[NEXT_CURSOR, "WWW-Authenticate"],
 )
 
 # Routers

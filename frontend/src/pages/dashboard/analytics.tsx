@@ -1,369 +1,216 @@
-import { sourceName } from '../../lib/sourceName';
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { usePolling } from '../../lib/usePolling';
-import {
-  Bar,
-  CartesianGrid,
-  ComposedChart,
-  Line,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
-import { api } from '../../lib/api';
+import { useMemo, useState } from 'react';
+import { Bar, CartesianGrid, ComposedChart, Legend, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import DashboardLayout from '../../components/DashboardLayout';
+import { EmptyState, Loaded, PageHeader, Skeleton, Stat, Table } from '../../components/ui';
+import { api } from '../../lib/api';
+import { useLoad } from '../../lib/hooks';
+import { sourceName } from '../../lib/sourceName';
 
-interface DailyAnalyticsRow {
-  id: string;
+interface Daily {
   date: string;
-  organization_id: string;
   chatbot_id: string | null;
-  source_id: string | null;
-  entity_type: string;
   sessions_count: number;
   messages_count: number;
-  prompt_tokens: number;
-  completion_tokens: number;
   total_tokens: number;
-  avg_latency_ms: number;
   feedback_positive: number;
   feedback_negative: number;
-  retrieval_count: number;
-  sync_success_count: number;
-  sync_failure_count: number;
 }
 
-interface Chatbot {
-  id: string;
-  name: string;
-}
-
-interface KnowledgeSource {
-  id: string;
-  chatbot_id: string | null;
-  source_type: string;
-  uri: string;
-}
-
-interface SourceAnalytics {
+interface SourceStats {
   source_id: string;
   retrieval_count: number;
   sync_success_count: number;
   sync_failure_count: number;
 }
 
-interface CurrentUser {
-  role: string;
-  organization_id: string;
+type Point = Record<string, string | number>;
+interface Series {
+  key: string;
+  name: string;
+  color: string;
+  bar?: boolean;
 }
 
-type RangeKey = '7d' | '30d' | '90d';
+const RANGES = [7, 30, 90];
+// Each has a contrast of at least 3 to 1 on the light and on the dark card.
+const COLORS = ['#2f7de1', '#0f9268', '#b87503', '#8b5cf6', '#e04848', '#0b8fab'];
 
-const RANGE_DAYS: Record<RangeKey, number> = { '7d': 7, '30d': 30, '90d': 90 };
+const isoDate = (day: Date) => day.toISOString().slice(0, 10);
+const shortDay = (day: string) => new Date(`${day}T00:00:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 
-const RANGE_LABELS: { value: RangeKey; label: string }[] = [
-  { value: '7d', label: 'Last 7 days' },
-  { value: '30d', label: 'Last 30 days' },
-  { value: '90d', label: 'Last 90 days' },
-];
+export default function DashboardAnalytics() {
+  const [days, setDays] = useState(30);
+  const load = useLoad(async () => {
+    const start = new Date();
+    start.setDate(start.getDate() - days);
+    const [me, chatbots, sources, stats, daily] = await Promise.all([
+      api.get<{ role: string }>('/auth/me'),
+      api.getAll<{ id: string; name: string }>('/chatbots'),
+      api.getAll<{ id: string; source_type: string; uri: string }>('/knowledge-sources'),
+      api.get<SourceStats[]>('/analytics/sources'),
+      api.get<Daily[]>(`/analytics/organization/daily?start_date=${isoDate(start)}&end_date=${isoDate(new Date())}`),
+    ]);
+    return { isAdmin: ['admin', 'platform_admin'].includes(me.role), chatbots, sources, daily, stats: new Map(stats.map((s) => [s.source_id, s])) };
+  }, [days], 30_000);
 
-function isoDate(d: Date): string {
-  return d.toISOString().slice(0, 10);
-}
-
-function shortLabel(dateStr: string): string {
-  const d = new Date(dateStr + 'T00:00:00');
-  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-}
-
-function formatNumber(n: number): string {
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
-  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}k`;
-  return String(n);
-}
-
-function StatCard({ label, value, sub }: { label: string; value: string; sub?: string }) {
   return (
-    <div className="bg-white rounded-lg shadow p-5">
-      <p className="text-sm text-gray-500">{label}</p>
-      <p className="text-2xl font-bold text-gray-900 mt-1">{value}</p>
-      {sub && <p className="text-xs text-gray-400 mt-1">{sub}</p>}
+    <DashboardLayout>
+      <PageHeader title="Analytics">
+        <div role="group" aria-label="Period" className="flex rounded-lg border bg-white p-1">
+          {RANGES.map((range) => (
+            <button
+              key={range}
+              type="button"
+              aria-pressed={days === range}
+              onClick={() => setDays(range)}
+              className="rounded-md px-3 py-1.5 text-sm font-medium text-gray-600 aria-pressed:bg-amber-700 aria-pressed:text-white"
+            >
+              Last {range} days
+            </button>
+          ))}
+        </div>
+      </PageHeader>
+      <Loaded load={load} skeleton={<Skeleton rows={3} height="h-64" />}>
+        {({ daily, chatbots, sources, stats, isAdmin }) => (
+          <>
+            <Totals daily={daily} />
+            <Activity daily={daily} />
+            {chatbots.length > 1 && <Tokens daily={daily} chatbots={chatbots} />}
+            {isAdmin && (
+              <section className="card overflow-hidden">
+                <h2 className="section-title p-6 pb-4">Knowledge source usage</h2>
+                {sources.length === 0 ? (
+                  <EmptyState title="No knowledge sources yet" />
+                ) : (
+                  <Table label="Knowledge source usage" head={['Source', 'Type', 'Used in answers', 'Synced', 'Sync failed']}>
+                    {sources.map((source) => {
+                      const row = stats.get(source.id);
+                      return (
+                        <tr key={source.id}>
+                          <td className="max-w-xs break-words text-gray-900">{sourceName(source)}</td>
+                          <td>{source.source_type}</td>
+                          <td>{row?.retrieval_count ?? 0}</td>
+                          <td>{row?.sync_success_count ?? 0}</td>
+                          <td>{row?.sync_failure_count ?? 0}</td>
+                        </tr>
+                      );
+                    })}
+                  </Table>
+                )}
+              </section>
+            )}
+          </>
+        )}
+      </Loaded>
+    </DashboardLayout>
+  );
+}
+
+function Totals({ daily }: { daily: Daily[] }) {
+  const sum = (key: 'messages_count' | 'sessions_count' | 'total_tokens' | 'feedback_positive' | 'feedback_negative') =>
+    daily.reduce((total, row) => total + row[key], 0);
+  return (
+    <div className="mb-6 grid grid-cols-2 gap-4 md:grid-cols-4">
+      <Stat label="Messages" value={sum('messages_count')} />
+      <Stat label="Sessions" value={sum('sessions_count')} />
+      <Stat label="Tokens" value={sum('total_tokens')} />
+      <Stat label="Feedback" value={`${sum('feedback_positive')} good, ${sum('feedback_negative')} bad`} />
     </div>
   );
 }
 
-function EmptyChart({ message }: { message: string }) {
+/** One point for each day, with `add` putting the numbers of a row into it. */
+function byDay(daily: Daily[], add: (point: Point, row: Daily) => void): Point[] {
+  const points = new Map<string, Point>();
+  for (const row of [...daily].sort((a, b) => a.date.localeCompare(b.date))) {
+    if (!points.has(row.date)) points.set(row.date, { day: shortDay(row.date) });
+    add(points.get(row.date)!, row);
+  }
+  return [...points.values()];
+}
+
+const plus = (point: Point, key: string, amount: number) => {
+  point[key] = Number(point[key] ?? 0) + amount;
+};
+
+function Activity({ daily }: { daily: Daily[] }) {
+  const points = useMemo(
+    () => byDay(daily, (point, row) => {
+      plus(point, 'messages', row.messages_count);
+      plus(point, 'sessions', row.sessions_count);
+    }),
+    [daily],
+  );
   return (
-    <div className="flex items-center justify-center h-64 text-gray-400 text-sm">{message}</div>
+    <Chart
+      title="Messages and sessions per day"
+      points={points}
+      series={[
+        { key: 'messages', name: 'Messages', color: COLORS[0], bar: true },
+        { key: 'sessions', name: 'Sessions', color: COLORS[1] },
+      ]}
+    />
   );
 }
 
-export default function DashboardAnalytics() {
-  const [range, setRange] = useState<RangeKey>('30d');
-  const [rows, setRows] = useState<DailyAnalyticsRow[]>([]);
-  const [chatbots, setChatbots] = useState<Chatbot[]>([]);
-  const [sources, setSources] = useState<KnowledgeSource[]>([]);
-  const [sourceStats, setSourceStats] = useState<Record<string, SourceAnalytics>>({});
-  const [userRole, setUserRole] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [mounted, setMounted] = useState(false);
-
-  const isAdmin = userRole === 'admin' || userRole === 'platform_admin';
-
-  useEffect(() => {
-    setMounted(true);
-  }, []);
-
-  const fetchData = useCallback(async () => {
-    if (!mounted) return;
-    try {
-      const [me, botList] = await Promise.all([
-        api.get<CurrentUser>('/auth/me'),
-        api.getAll<Chatbot>('/chatbots'),
-      ]);
-      setUserRole(me.role);
-      setChatbots(botList);
-
-      const end = new Date();
-      const start = new Date();
-      start.setDate(end.getDate() - RANGE_DAYS[range]);
-      const qs = `?start_date=${isoDate(start)}&end_date=${isoDate(end)}`;
-
-      const daily = await api.get<DailyAnalyticsRow[]>(`/analytics/organization/daily${qs}`);
-      setRows(daily);
-
-      const [sourceRows, stats] = await Promise.all([
-        api.getAll<KnowledgeSource>('/knowledge-sources'),
-        api.get<SourceAnalytics[]>('/analytics/sources'),
-      ]);
-      setSources(sourceRows);
-      setSourceStats(Object.fromEntries(stats.map((s) => [s.source_id, s])));
-      setError(null);
-    } catch (e: any) {
-      setError(e.message || 'Failed to load analytics');
-    } finally {
-      setLoading(false);
-    }
-  }, [mounted, range]);
-
-  useEffect(() => {
-    if (!mounted) return;
-    setLoading(true);
-    fetchData();
-  }, [mounted, range, fetchData]);
-
-  usePolling(fetchData, 30000);
-
-  const byDate = useMemo(() => {
-    const map: Record<string, DailyAnalyticsRow> = {};
-    for (const r of rows) {
-      const key = r.date;
-      if (!map[key]) {
-        map[key] = {
-          ...r,
-          sessions_count: 0,
-          messages_count: 0,
-          prompt_tokens: 0,
-          completion_tokens: 0,
-          total_tokens: 0,
-          avg_latency_ms: 0,
-          feedback_positive: 0,
-          feedback_negative: 0,
-        };
-      }
-      const agg = map[key];
-      agg.sessions_count += r.sessions_count;
-      agg.messages_count += r.messages_count;
-      agg.prompt_tokens += r.prompt_tokens;
-      agg.completion_tokens += r.completion_tokens;
-      agg.total_tokens += r.total_tokens;
-      agg.feedback_positive += r.feedback_positive;
-      agg.feedback_negative += r.feedback_negative;
-    }
-    return Object.keys(map)
-      .sort()
-      .map((dateStr) => ({
-        date: dateStr,
-        label: shortLabel(dateStr),
-        sessions_count: map[dateStr].sessions_count,
-        messages_count: map[dateStr].messages_count,
-        total_tokens: map[dateStr].total_tokens,
-        feedback_positive: map[dateStr].feedback_positive,
-        feedback_negative: map[dateStr].feedback_negative,
-      }));
-  }, [rows]);
-
-  const perChatbotTokens = useMemo(() => {
-    const names: Record<string, string> = {};
-    for (const bot of chatbots) names[bot.id] = bot.name;
-
-    const map: Record<string, Record<string, number>> = {};
-    for (const r of rows) {
-      if (!r.chatbot_id) continue;
-      if (!map[r.date]) map[r.date] = {};
-      map[r.date][r.chatbot_id] = (map[r.date][r.chatbot_id] || 0) + r.total_tokens;
-    }
-
-    const days = Object.keys(map).sort();
-    return days.map((dateStr) => {
-      const point: Record<string, string | number> = { date: shortLabel(dateStr) };
-      for (const [chatbotId, tokens] of Object.entries(map[dateStr])) {
-        point[names[chatbotId] || chatbotId] = tokens;
-      }
-      return point;
-    });
-  }, [rows, chatbots]);
-
-  const totals = useMemo(() => {
-    return rows.reduce(
-      (acc, r) => {
-        acc.messages += r.messages_count;
-        acc.sessions += r.sessions_count;
-        acc.tokens += r.total_tokens;
-        acc.feedbackPositive += r.feedback_positive;
-        acc.feedbackNegative += r.feedback_negative;
-        return acc;
-      },
-      { messages: 0, sessions: 0, tokens: 0, feedbackPositive: 0, feedbackNegative: 0 },
-    );
-  }, [rows]);
-
-  const chatbotIds = useMemo(() => new Set(chatbots.map((c) => c.id)), [chatbots]);
-  const showPerChatbot = chatbotIds.size > 1;
-
+function Tokens({ daily, chatbots }: { daily: Daily[]; chatbots: { id: string; name: string }[] }) {
+  const points = useMemo(
+    () => byDay(daily, (point, row) => {
+      if (row.chatbot_id) plus(point, row.chatbot_id, row.total_tokens);
+    }),
+    [daily],
+  );
   return (
-    <DashboardLayout>
-      <div className="flex flex-wrap justify-between items-center mb-6 gap-3">
-        <h2 className="text-2xl font-bold text-gray-900">Analytics</h2>
-        <div className="flex items-center space-x-1 bg-gray-100 rounded-lg p-1">
-          {RANGE_LABELS.map((opt) => (
-            <button
-              key={opt.value}
-              onClick={() => setRange(opt.value)}
-              className={`px-3 py-1.5 rounded-md text-sm font-medium ${
-                range === opt.value ? 'bg-white text-blue-700 shadow' : 'text-gray-600 hover:text-gray-900'
-              }`}
-            >
-              {opt.label}
-            </button>
-          ))}
-        </div>
-      </div>
+    <Chart
+      title="Tokens per day by chatbot"
+      points={points}
+      series={chatbots.map((bot, i) => ({ key: bot.id, name: bot.name, color: COLORS[i % COLORS.length] }))}
+    />
+  );
+}
 
-      {error && <div className="bg-red-50 text-red-700 px-4 py-3 rounded mb-6">{error}</div>}
-      {loading && <p className="text-gray-500">Loading analytics...</p>}
-
-      {!loading && !error && (
+/** The chart, and the same numbers as a table for whoever cannot use a chart. */
+function Chart({ title, points, series }: { title: string; points: Point[]; series: Series[] }) {
+  const axis = { fontSize: 12, fill: 'rgb(var(--text-gray-600))' };
+  return (
+    <section aria-label={title} className="card mb-6 p-6">
+      <h2 className="section-title mb-4">{title}</h2>
+      {points.length === 0 ? (
+        <EmptyState title="Nothing recorded in this period" />
+      ) : (
         <>
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
-            <StatCard label="Messages" value={formatNumber(totals.messages)} sub="in selected range" />
-            <StatCard label="Sessions" value={formatNumber(totals.sessions)} sub="in selected range" />
-            <StatCard label="Total Tokens" value={formatNumber(totals.tokens)} sub="in selected range" />
-            <StatCard
-              label="Feedback"
-              value={`${totals.feedbackPositive} 👍 / ${totals.feedbackNegative} 👎`}
-              sub="positive vs negative"
-            />
+          <div aria-hidden="true">
+            <ResponsiveContainer width="100%" height={280}>
+              <ComposedChart data={points} accessibilityLayer={false} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="rgb(var(--line-gray-200))" />
+                <XAxis dataKey="day" tick={axis} />
+                <YAxis tick={axis} />
+                <Tooltip contentStyle={{ background: 'rgb(var(--surface))', borderColor: 'rgb(var(--line-gray-300))' }} />
+                <Legend formatter={(name) => <span className="text-gray-700">{name}</span>} />
+                {series.map(({ key, name, color, bar }) =>
+                  bar ? (
+                    <Bar key={key} dataKey={key} name={name} fill={color} radius={[3, 3, 0, 0]} isAnimationActive={false} />
+                  ) : (
+                    // The dots matter: a single day has no line.
+                    <Line key={key} type="monotone" dataKey={key} name={name} stroke={color} strokeWidth={2} dot={{ r: 2 }} isAnimationActive={false} />
+                  ),
+                )}
+              </ComposedChart>
+            </ResponsiveContainer>
           </div>
-
-          <div className="bg-white rounded-lg shadow p-5 mb-6">
-            <h3 className="text-sm font-semibold text-gray-700 mb-1">Messages & Sessions Over Time</h3>
-            <p className="text-xs text-gray-400 mb-4">Volume of messages and unique sessions per day across your organization.</p>
-            {byDate.length === 0 ? (
-              <EmptyChart message="No daily activity recorded in this range yet." />
-            ) : (
-              <ResponsiveContainer width="100%" height={280}>
-                <ComposedChart data={byDate} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
-                  <XAxis dataKey="label" tick={{ fontSize: 12, fill: '#6b7280' }} />
-                  <YAxis tick={{ fontSize: 12, fill: '#6b7280' }} />
-                  <Tooltip />
-                  <Bar dataKey="messages_count" name="Messages" fill="#3b82f6" radius={[3, 3, 0, 0]} />
-                  <Line type="monotone" dataKey="sessions_count" name="Sessions" stroke="#10b981" strokeWidth={2} dot={false} />
-                </ComposedChart>
-              </ResponsiveContainer>
-            )}
-          </div>
-
-          {showPerChatbot && (
-            <div className="bg-white rounded-lg shadow p-5 mb-6">
-              <h3 className="text-sm font-semibold text-gray-700 mb-1">Token Usage by Chatbot</h3>
-              <p className="text-xs text-gray-400 mb-4">Total tokens consumed per day, broken out per chatbot.</p>
-              {perChatbotTokens.length === 0 ? (
-                <EmptyChart message="No token usage recorded in this range yet." />
-              ) : (
-                <ResponsiveContainer width="100%" height={280}>
-                  <ComposedChart data={perChatbotTokens} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
-                    <XAxis dataKey="date" tick={{ fontSize: 12, fill: '#6b7280' }} />
-                    <YAxis tick={{ fontSize: 12, fill: '#6b7280' }} />
-                    <Tooltip />
-                    {chatbots.map((bot, i) => (
-                      <Line
-                        key={bot.id}
-                        type="monotone"
-                        dataKey={bot.name}
-                        name={bot.name}
-                        stroke={['#3b82f6', '#10b981', '#f59e0b', '#8b5cf6', '#ef4444', '#06b6d4'][i % 6]}
-                        strokeWidth={2}
-                        dot={false}
-                      />
-                    ))}
-                  </ComposedChart>
-                </ResponsiveContainer>
-              )}
-            </div>
-          )}
-
-          {isAdmin && (
-            <div className="bg-white rounded-lg shadow p-5 mb-6">
-              <h3 className="text-sm font-semibold text-gray-700 mb-1">Knowledge Source Usage</h3>
-              <p className="text-xs text-gray-400 mb-4">
-                How often each knowledge source is retrieved during answers, plus sync health. (Admin view)
-              </p>
-              {sources.length === 0 ? (
-                <EmptyChart message="No knowledge sources configured." />
-              ) : (
-                <div className="overflow-x-auto">
-                  <table className="min-w-full divide-y divide-gray-200">
-                    <thead className="bg-gray-50">
-                      <tr>
-                        <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Source</th>
-                        <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Type</th>
-                        <th className="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">Retrievals</th>
-                        <th className="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">Sync OK</th>
-                        <th className="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">Sync Failed</th>
-                      </tr>
-                    </thead>
-                    <tbody className="bg-white divide-y divide-gray-200">
-                      {sources.map((s) => {
-                        const st = sourceStats[s.id];
-                        return (
-                          <tr key={s.id}>
-                            <td className="px-4 py-3 text-sm text-gray-900 truncate max-w-xs" title={sourceName(s)}>{sourceName(s)}</td>
-                            <td className="px-4 py-3 text-sm text-gray-600">{s.source_type}</td>
-                            <td className="px-4 py-3 text-sm text-right text-gray-700">
-                              {st ? formatNumber(st.retrieval_count) : '—'}
-                            </td>
-                            <td className="px-4 py-3 text-sm text-right text-green-600">
-                              {st ? formatNumber(st.sync_success_count) : '—'}
-                            </td>
-                            <td className="px-4 py-3 text-sm text-right text-red-600">
-                              {st ? formatNumber(st.sync_failure_count) : '—'}
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
-          )}
+          <details className="mt-4 text-sm">
+            <summary className="link cursor-pointer">Show as a table</summary>
+            <Table label={`${title}, as a table`} head={['Day', ...series.map(({ name }) => name)]}>
+              {points.map((point) => (
+                <tr key={point.day}>
+                  <td>{point.day}</td>
+                  {series.map(({ key }) => <td key={key}>{Number(point[key] ?? 0).toLocaleString()}</td>)}
+                </tr>
+              ))}
+            </Table>
+          </details>
         </>
       )}
-    </DashboardLayout>
+    </section>
   );
 }

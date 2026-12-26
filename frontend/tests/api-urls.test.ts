@@ -33,18 +33,20 @@ describe('API addresses', () => {
     expect(offenders).toEqual([]);
   });
 
-  it('a 403 does not sign the user out, a 401 does', async () => {
+  it('only a rejected token signs the user out', async () => {
     const removeItem = vi.fn();
     vi.stubGlobal('localStorage', { getItem: (key: string) => (key === 'access_token' ? 'token' : null), removeItem });
     vi.stubGlobal('window', { location: { href: '' } });
-    const reply = (status: number) =>
-      vi.fn().mockResolvedValue({ ok: false, status, json: async () => ({ detail: 'no' }) });
+    const reply = (status: number, headers = {}) =>
+      vi.fn(async () => new Response(JSON.stringify({ detail: 'no' }), { status, headers }));
 
     vi.stubGlobal('fetch', reply(403));
     await expect(api.get('/admin/stats')).rejects.toThrow('no');
+    vi.stubGlobal('fetch', reply(401)); // a wrong password
+    await expect(api.get('/admin/stats')).rejects.toThrow('no');
     expect(removeItem).not.toHaveBeenCalled();
 
-    vi.stubGlobal('fetch', reply(401));
+    vi.stubGlobal('fetch', reply(401, { 'WWW-Authenticate': 'Bearer' }));
     await expect(api.get('/admin/stats')).rejects.toThrow('no');
     expect(removeItem).toHaveBeenCalledWith('access_token');
   });

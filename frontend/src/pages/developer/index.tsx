@@ -1,35 +1,28 @@
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
 import DeveloperLayout from '../../components/DeveloperLayout';
-import { fetchArray } from '../../lib/api';
+import { PageHeader } from '../../components/ui';
+
+const LINKS = [
+  { href: '/developer/api-keys', label: 'API keys', text: 'Create and revoke keys for your own programs' },
+  { href: '/developer/docs', label: 'API documentation', text: 'Addresses, authentication and the interactive reference' },
+  { href: '/developer/widget', label: 'Widget integration', text: 'The code that puts a chatbot on your site' },
+  { href: '/developer/api-test', label: 'API testing', text: 'Try endpoints, connections and chatbots' },
+];
 
 export default function DeveloperDashboard() {
-  const [keys, setKeys] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    fetchArray<any>('/developer/api-keys').then((d) => { setKeys(d); setLoading(false); });
-  }, []);
-
   return (
     <DeveloperLayout>
-      <h2 className="text-2xl font-bold text-gray-900">Developer Portal</h2>
-      <p className="mt-2 text-gray-600">Manage your API keys and integrations.</p>
-
-      <div className="mt-8 grid grid-cols-1 md:grid-cols-3 gap-6">
-        <Link href="/developer/api-keys" className="bg-white rounded-lg shadow p-6 hover:shadow-md transition">
-          <h3 className="text-lg font-medium text-gray-900">🔑 API Keys</h3>
-          <p className="mt-2 text-sm text-gray-600">Manage API keys ({keys.length} active)</p>
-        </Link>
-        <Link href="/developer/docs" className="bg-white rounded-lg shadow p-6 hover:shadow-md transition">
-          <h3 className="text-lg font-medium text-gray-900">📖 API Documentation</h3>
-          <p className="mt-2 text-sm text-gray-600">Explore the Scout API</p>
-        </Link>
-        <Link href="/developer/widget" className="bg-white rounded-lg shadow p-6 hover:shadow-md transition">
-          <h3 className="text-lg font-medium text-gray-900">💬 Widget Integration</h3>
-          <p className="mt-2 text-sm text-gray-600">Embed the chat widget</p>
-        </Link>
-      </div>
+      <PageHeader title="Developer portal" note="Use Scout.io from your own programs and pages." />
+      <ul className="grid gap-6 md:grid-cols-2">
+        {LINKS.map(({ href, label, text }) => (
+          <li key={href}>
+            <Link href={href} className="card block h-full p-6 hover:border-amber-600">
+              <span className="font-medium text-gray-900">{label}</span>
+              <span className="mt-1 block text-sm text-gray-600">{text}</span>
+            </Link>
+          </li>
+        ))}
+      </ul>
     </DeveloperLayout>
   );
 }

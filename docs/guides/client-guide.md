@@ -20,10 +20,9 @@ After signing in you land on **Overview** (`/dashboard`), which shows:
   1. Create your first chatbot
   2. Add your first knowledge source
   3. Test the widget
-  4. Invite a teammate
 
 Each checklist item links to the page where you do that step. The list hides
-once all four are complete.
+once all three are complete.
 
 ## Chatbots (`/dashboard/chatbots`)
 
@@ -43,7 +42,8 @@ sources, and configure its **policies** (what it can and can't do/answer). You
 can also preview and copy the **widget snippet** (the code that embeds the chat
 on your website).
 
-Deleting a chatbot asks for confirmation before it's removed.
+Deleting a chatbot asks first. It stops answering at once, and **Undo** in the message brings
+it back for ten minutes.
 
 ## Knowledge sources (`/dashboard/knowledge-sources`)
 
@@ -63,8 +63,8 @@ named internal hosts with `OUTBOUND_ALLOW_PRIVATE_HOSTS`.
 
 The list shows every source across your chatbots with a live **sync status**
 (Synced / Failed / Syncing / Pending) and last-synced time. If a sync fails,
-click **Retry**. Deleting a source warns you that it removes that source from
-every chatbot using it.
+click **Retry**. A deleted source is out of the answers at once; **Undo** brings it back
+for ten minutes.
 
 > After your first source finishes syncing, you may see a small thumbs
 > up/down feedback prompt — that's how the Scout.io team improves the product.
@@ -78,8 +78,8 @@ Policies control chatbot behavior. Two types are supported:
 - **Content filter** — block sensitive terms from responses (`blocked_terms`,
   e.g. "password", "ssn", "credit card").
 
-Policies can be attached to a specific chatbot or created at the organization
-level (`/policies`), where they apply broadly.
+This page holds the policies for every chatbot. Those of a single chatbot are on its own
+page. Deleted policies can be brought back for ten minutes.
 
 ## Analytics (`/dashboard/analytics`)
 
@@ -93,21 +93,25 @@ Org-scoped charts for your account only:
 
 ## Team (`/dashboard/team`)
 
-Invite teammates to your organization. Adding a second member completes the
-onboarding checklist.
+Everyone with an account in your organization, with role and two-factor state. Inviting
+people is not available yet.
 
 ## Billing (`/dashboard/billing`)
 
 See your current plan, usage vs. plan limits (tokens, chatbots, messages,
 knowledge sources), and the renewal date. You can upgrade plans, change plans
 (downgrades apply at the end of the current cycle), view invoices, or cancel
-your subscription. New accounts without a subscription see a clear **Trial /
-Free** state. A warning banner appears if you cross 80% of your included
+your subscription. A warning banner appears if you cross 80% of your included
 usage.
 
-> Billing may show "Billing is disabled in this environment" — that's the
+> Billing may show "Billing is switched off on this server" — that's the
 > feature flag in non-production deployments. See
 > `docs/integrations/billing-razorpay.md`.
+
+## Theme
+
+The dashboard follows the light or dark theme of your system. The list at the top right
+chooses one for this browser.
 
 ## Settings (`/dashboard/settings`)
 

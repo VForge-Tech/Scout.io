@@ -1,92 +1,79 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import AdminLayout from '../../components/AdminLayout';
-import { api, fetchArray } from '../../lib/api';
+import { useToast } from '../../components/Toasts';
+import { Field, Loaded, Notice, PageHeader, Skeleton } from '../../components/ui';
+import { api } from '../../lib/api';
+import { fieldError } from '../../lib/errors';
+import { useLoad, useSubmit } from '../../lib/hooks';
+
+interface Config {
+  key: string;
+  value: unknown;
+  description: string | null;
+}
+
+// Shown until something has been saved.
+const DEFAULTS: Config[] = [
+  { key: 'default_behaviour', value: { behaviour: 'balanced' }, description: 'Default chatbot behaviour' },
+  { key: 'rate_limits', value: { per_ip: '100/minute', per_org: '1000/minute' }, description: 'Rate limits' },
+  { key: 'max_file_size_mb', value: { max_size: 50 }, description: 'Largest upload in MB' },
+];
 
 export default function AdminSettings() {
-  const [configs, setConfigs] = useState<any[]>([]);
-  const [editing, setEditing] = useState<string | null>(null);
-  const [editValue, setEditValue] = useState('');
-  const [message, setMessage] = useState('');
-
-  useEffect(() => {
-    fetchArray<any>('/admin/system-config').then(setConfigs);
-  }, []);
-
-  const saveConfig = async (key: string) => {
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(editValue);
-    } catch {
-      setMessage('Invalid JSON value');
-      return;
-    }
-    try {
-      await api.put(`/admin/system-config/${key}`, parsed);
-      setMessage(`Config "${key}" updated`);
-      setEditing(null);
-    } catch (e: any) {
-      setMessage(`Could not save "${key}": ${e.message}`);
-    }
-  };
-
-  const defaults = [
-    { key: 'default_behaviour', value: { behaviour: 'balanced' }, description: 'Default chatbot behaviour' },
-    { key: 'rate_limits', value: { per_ip: '100/minute', per_org: '1000/minute' }, description: 'Rate limit settings' },
-    { key: 'max_file_size_mb', value: { max_size: 50 }, description: 'Max upload file size in MB' },
-  ];
-
+  const configs = useLoad(() => api.getAll<Config>('/admin/system-config'));
   return (
     <AdminLayout>
-      <h2 className="text-2xl font-bold text-gray-900 mb-6">System Settings</h2>
-      {message && (
-        <div className="bg-green-50 text-green-700 px-4 py-2 rounded mb-4">{message}</div>
-      )}
-      <div className="space-y-4">
-        {(configs.length > 0 ? configs : defaults).map((cfg: any) => (
-          <div key={cfg.key} className="bg-white rounded-lg shadow p-6">
-            <div className="flex justify-between items-start">
-              <div>
-                <h3 className="text-lg font-medium text-gray-900">{cfg.key}</h3>
-                <p className="text-sm text-gray-500">{cfg.description || ''}</p>
-              </div>
-              <button
-                onClick={() => {
-                  setEditing(cfg.key);
-                  setEditValue(JSON.stringify(cfg.value, null, 2));
-                }}
-                className="text-sm text-blue-600 hover:text-blue-800"
-              >
-                Edit
-              </button>
-            </div>
-            <pre className="mt-2 bg-gray-50 p-3 rounded text-sm">{JSON.stringify(cfg.value, null, 2)}</pre>
-            {editing === cfg.key && (
-              <div className="mt-4">
-                <textarea
-                  className="w-full border rounded-md p-2 text-sm font-mono"
-                  rows={4}
-                  value={editValue}
-                  onChange={(e) => setEditValue(e.target.value)}
-                />
-                <div className="mt-2 space-x-2">
-                  <button
-                    onClick={() => saveConfig(cfg.key)}
-                    className="px-4 py-2 bg-blue-600 text-white rounded-md text-sm"
-                  >
-                    Save
-                  </button>
-                  <button
-                    onClick={() => setEditing(null)}
-                    className="px-4 py-2 bg-gray-200 rounded-md text-sm"
-                  >
-                    Cancel
-                  </button>
-                </div>
-              </div>
-            )}
+      <PageHeader title="System settings" />
+      <Loaded load={configs} skeleton={<Skeleton rows={3} height="h-40" className="space-y-4" />}>
+        {(rows) => (
+          <div className="space-y-4">
+            {(rows.length ? rows : DEFAULTS).map((config) => <Setting key={config.key} config={config} onSaved={configs.reload} />)}
           </div>
-        ))}
-      </div>
+        )}
+      </Loaded>
     </AdminLayout>
+  );
+}
+
+function Setting({ config, onSaved }: { config: Config; onSaved: () => void }) {
+  const toast = useToast();
+  const saved = JSON.stringify(config.value, null, 2);
+  const [text, setText] = useState<string | null>(null);
+  const form = useSubmit(async () => {
+    let value: unknown;
+    try {
+      value = JSON.parse(text!);
+    } catch {
+      throw fieldError('value', 'This is not valid JSON.');
+    }
+    await api.put(`/admin/system-config/${config.key}`, value);
+    onSaved();
+    setText(null);
+    toast(`"${config.key}" was saved.`);
+  });
+  return (
+    <form ref={form.form} onSubmit={form.submit} className="card space-y-3 p-6">
+      <div className="flex items-start justify-between">
+        <div>
+          <h2 className="section-title">{config.key}</h2>
+          {config.description && <p className="text-sm text-gray-600">{config.description}</p>}
+        </div>
+        {text === null && <button type="button" onClick={() => setText(saved)} className="link text-sm" aria-label={`Edit ${config.key}`}>Edit</button>}
+      </div>
+      {text === null ? (
+        <pre className="code">{saved}</pre>
+      ) : (
+        <>
+          {form.error && !form.fields.value && <Notice className="">{form.error.message}</Notice>}
+          <Field label="Value (JSON)" error={form.fields.value}>
+            {(props) => <textarea {...props} className="input font-mono text-sm" rows={5} autoFocus value={text} onChange={(e) => setText(e.target.value)} />}
+          </Field>
+          <div className="flex gap-3">
+            <button type="submit" disabled={form.busy} className="btn-primary">Save</button>
+            <button type="button" onClick={() => { setText(null); form.clear(); }} className="btn-secondary">Cancel</button>
+          </div>
+        </>
+      )}
+    </form>
   );
 }

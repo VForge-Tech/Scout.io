@@ -1521,7 +1521,9 @@ Section 8.
 
 ### 1.3 Account / personal data (controller-side)
 
-- `users`: email, bcrypt `hashed_password` (never plaintext), full name, role.
+- `users`: email, Argon2id `hashed_password` (never plaintext; bcrypt until the next sign-in of
+  older accounts), full name, role.
+- `user_sessions`: one row per sign-in with the hash of its current refresh token, deleted after it expires.
 - `organizations`: name, plan, plan status, Razorpay customer/subscription IDs.
 - `audit_logs`: action, `details` (JSON), `ip_address`, timestamp — records admin/org actions.
 - `llm_usage` / `analytics_events` / `daily_analytics`: token counts, model, latency, usage
@@ -1709,7 +1711,7 @@ before publishing; provider terms change frequently.
    - Retention periods (Section 4)
    - Deletion / offboarding rights (Section 5)
    - Training-on-data disclosure (Section 6)
-   - Security measures (bcrypt, TLS, RLS, Vault — see this document's Security Framework sections)
+   - Security measures (Argon2id, TLS, RLS, Vault — see this document's Security Framework sections)
    - International transfers + safeguards
    - Data subject rights + contact
 2. **Terms of Service**
