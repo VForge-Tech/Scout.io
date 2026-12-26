@@ -46,7 +46,7 @@ route:
         alertname: CeleryQueueGrowing
       receiver: slack-warning
     - match:
-        alertname: CeleryTaskFailureRateHigh
+        alertname: JobsGivenUp
       receiver: slack-warning
 
 receivers:

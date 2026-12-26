@@ -70,7 +70,7 @@ services:
     build:
       context: ..
       dockerfile: backend/Dockerfile
-    command: celery -A app.tasks.embedding_tasks.celery_app worker --loglevel=info
+    command: celery -A app.celery_app worker -Q ingestion --loglevel=info
     env_file:
       - ../backend/.env
     labels:
@@ -82,6 +82,8 @@ services:
       redis:
         condition: service_healthy
       postgres:
+        condition: service_healthy
+      rabbitmq:
         condition: service_healthy
       vault:
         condition: service_healthy
@@ -92,11 +94,12 @@ services:
           cpus: '1'
           memory: 2G
 
-  celery_billing_worker:
+  # Short jobs apart from ingestion, so that a long sync does not hold them up.
+  celery_jobs_worker:
     build:
       context: ..
       dockerfile: backend/Dockerfile
-    command: celery -A app.tasks.billing_tasks.celery_app worker --loglevel=info
+    command: celery -A app.celery_app worker -Q celery,webhooks,billing,analytics --loglevel=info
     env_file:
       - ../backend/.env
     labels:
@@ -108,6 +111,8 @@ services:
       redis:
         condition: service_healthy
       postgres:
+        condition: service_healthy
+      rabbitmq:
         condition: service_healthy
       vault:
         condition: service_healthy
@@ -118,47 +123,23 @@ services:
           cpus: '1'
           memory: 2G
 
-  celery_beat:
-    build:
-      context: ..
-      dockerfile: backend/Dockerfile
-    command: celery -A app.tasks.analytics_tasks.celery_app beat --loglevel=info
-    env_file:
-      - ../backend/.env
-    labels:
-      - logging=promtail
+  # Carries job ids only; the jobs themselves are in PostgreSQL. To stay on Redis,
+  # set CELERY_BROKER_URL to it and remove this service.
+  rabbitmq:
+    image: rabbitmq:4.1-management-alpine
+    hostname: rabbitmq  # its data folder is named after the host
     environment:
-      - VAULT_ADDR=http://vault:8200
-      - VAULT_TOKEN=${VAULT_TOKEN}
-    depends_on:
-      redis:
-        condition: service_healthy
-      postgres:
-        condition: service_healthy
-      vault:
-        condition: service_healthy
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-scout}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?set RABBITMQ_PASSWORD}
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
     restart: always
-
-  celery_billing_beat:
-    build:
-      context: ..
-      dockerfile: backend/Dockerfile
-    command: celery -A app.tasks.billing_tasks.celery_app beat --loglevel=info
-    env_file:
-      - ../backend/.env
-    labels:
-      - logging=promtail
-    environment:
-      - VAULT_ADDR=http://vault:8200
-      - VAULT_TOKEN=${VAULT_TOKEN}
-    depends_on:
-      redis:
-        condition: service_healthy
-      postgres:
-        condition: service_healthy
-      vault:
-        condition: service_healthy
-    restart: always
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
 
   qdrant:
     image: qdrant/qdrant:latest
@@ -298,6 +279,7 @@ services:
     restart: always
 
 volumes:
+  rabbitmq_data:
   qdrant_data:
   ollama_data:
   pgvector_data:

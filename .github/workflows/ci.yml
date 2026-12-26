@@ -56,6 +56,19 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
+      rabbitmq:
+        image: rabbitmq:4.1-alpine
+        ports:
+          - 5672:5672
+        options: >-
+          --health-cmd "rabbitmq-diagnostics -q check_port_connectivity"
+          --health-interval 5s
+          --health-timeout 10s
+          --health-retries 20
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
     env:
       TEST_POSTGRES_URL: postgresql+psycopg2://postgres:postgres@localhost:5432/postgres
     steps:
@@ -83,6 +96,12 @@ jobs:
 
       - name: Migrations, tenancy and vector search on PostgreSQL
         run: python -m pytest tests/postgres -q
+
+      - name: A killed worker, on RabbitMQ and on Redis
+        run: |
+          for broker in amqp://guest:guest@localhost:5672// redis://localhost:6379/1; do
+            TEST_BROKER_URL=$broker python -m pytest tests/postgres/test_worker.py -q -rA --tb=short
+          done
 
   frontend:
     name: Frontend (vitest + typecheck)
@@ -151,7 +170,7 @@ jobs:
           touch backend/.env frontend/.env
           docker compose -f docker/docker-compose.quickstart.yml --profile quick-start config -q
           docker compose -f docker/docker-compose.staging.yml config -q
-          docker compose -f docker/docker-compose.yml -f docker/docker-compose.prod.yml --profile full config -q
+          RABBITMQ_PASSWORD=x docker compose -f docker/docker-compose.yml -f docker/docker-compose.prod.yml --profile full config -q
 
       - name: Build the backend image
         run: docker compose -f docker/docker-compose.quickstart.yml --profile quick-start build backend
