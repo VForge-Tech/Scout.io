@@ -1,101 +1,75 @@
-# Render.com Blueprint for Scout.io
-# Deploy: connect this repo to Render -> New Blueprint Instance
-
+# Render Blueprint for the public demo: one web service, no worker.
+# PostgreSQL and Redis come from elsewhere (Neon and Upstash have free plans).
+# Steps and checks: docs/getting-started/demo-deployment.md, "Public demo on Render".
 services:
-  # Backend API
   - type: web
-    name: scout-backend
+    name: scout-demo-api
     runtime: docker
     dockerfilePath: ./backend/Dockerfile
-    region: oregon
+    region: singapore # cannot be changed later; put the database next to it
+    # free sleeps after 15 minutes and takes about a minute to wake.
+    # 0.5c-512mb is the smallest paid plan and stays awake.
     plan: free
-    envVars:
-      - key: DEPLOYMENT_ENV
-        value: development
-      - key: DEPLOYMENT_PROFILE
-        value: quick-start
-      - key: MOCK_LLM
-        value: "false"
-      - key: BILLING_ENABLED
-        value: "false"
-      - key: QDRANT_ENABLED
-        value: "false"
-      - key: PGVECTOR_ENABLED
-        value: "true"
-      - key: CELERY_ENABLED
-        value: "true"
-      - key: EMBEDDING_MODEL
-        value: gemini/gemini-embedding-2
-      - key: EMBEDDING_DIMENSION
-        value: "768"
-      - key: FAST_LLM_MODEL
-        value: gemini/gemini-3.5-flash-lite
-      - key: BALANCED_LLM_MODEL
-        value: gemini/gemini-3.5-flash-lite
-      - key: ACCURATE_LLM_MODEL
-        value: gemini/gemini-3.5-flash-lite
-      - key: RATE_LIMIT_PER_IP
-        value: 100/minute
-      - key: RATE_LIMIT_PER_ORG
-        value: 1000/minute
-      - key: JWT_ALGORITHM
-        value: HS256
-      - key: JWT_EXPIRATION_MINUTES
-        value: "1440"
-      - key: JWT_REFRESH_EXPIRE_DAYS
-        value: "7"
-      - key: MAX_CONTEXT_TOKENS
-        value: "4096"
-      - key: MAX_RESPONSE_TOKENS
-        value: "1024"
-      - key: TOP_K_RETRIEVAL
-        value: "5"
-      - key: REDIS_SESSION_TTL_SECONDS
-        value: "3600"
-      - key: REDIS_KNOWLEDGE_CACHE_TTL
-        value: "300"
-      - key: REDIS_OPTIMIZATION_CACHE_TTL
-        value: "600"
-      # Secrets (set in Render dashboard after first deploy):
-      - key: DATABASE_URL
-        sync: false
-      - key: REDIS_URL
-        sync: false
-      - key: CELERY_BROKER_URL
-        sync: false
-      - key: CELERY_RESULT_BACKEND
-        sync: false
-      - key: JWT_SECRET
-        sync: false
-      - key: GEMINI_API_KEY
-        sync: false
-      - key: CORS_ORIGINS
-        value: '["https://YOUR_GITHUB_USERNAME.github.io"]'
     healthCheckPath: /health
-    autoDeploy: true
-
-  # Celery Worker (embedding tasks)
-  - type: worker
-    name: scout-celery-worker
-    runtime: docker
-    dockerfilePath: ./backend/Dockerfile
-    region: oregon
-    plan: free
+    autoDeployTrigger: checksPass
+    buildFilter:
+      paths:
+        - backend/**
     envVars:
-      - key: DEPLOYMENT_ENV
-        value: development
-      - key: DEPLOYMENT_PROFILE
-        value: quick-start
-      - key: MOCK_LLM
+      # Asked for once, when the Blueprint is created.
+      - key: DATABASE_URL # the application role, for example scout_app
+        sync: false
+      - key: MIGRATION_DATABASE_URL # the owner role
+        sync: false
+      - key: REDIS_URL
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+
+      - key: JWT_SECRET
+        generateValue: true
+      - key: PORT
+        value: "8000"
+      - key: DEPLOYMENT_ENV # "production" requires Vault
+        value: demo
+      - key: CORS_ORIGINS
+        value: '["https://vforge-tech.github.io"]'
+      # Render does not document how many proxies add to X-Forwarded-For. With 1
+      # nobody can invent an address; see the check in the guide.
+      - key: TRUSTED_PROXY_COUNT
+        value: "1"
+
+      # The demo
+      - key: DEMO_ENABLED
+        value: "true"
+      - key: REGISTRATION_ENABLED
         value: "false"
+      - key: EXPOSE_METRICS
+        value: "false"
+      - key: AI_DAILY_BUDGET_USD
+        value: "0.50"
+
+      # No worker: documents are indexed in the API when it starts.
+      - key: CELERY_ENABLED
+        value: "false"
+      - key: CELERY_BROKER_URL
+        value: memory://
+      - key: CELERY_RESULT_BACKEND
+        value: cache+memory://
+      - key: REDIS_MEMORY_ENABLED
+        value: "true"
       - key: BILLING_ENABLED
         value: "false"
       - key: QDRANT_ENABLED
         value: "false"
       - key: PGVECTOR_ENABLED
         value: "true"
-      - key: CELERY_ENABLED
-        value: "true"
+      - key: DB_POOL_SIZE
+        value: "5"
+      - key: DB_MAX_OVERFLOW
+        value: "5"
+
+      # Models. No fallbacks: there is one key.
       - key: EMBEDDING_MODEL
         value: gemini/gemini-embedding-2
       - key: EMBEDDING_DIMENSION
@@ -106,21 +80,7 @@ services:
         value: gemini/gemini-3.5-flash-lite
       - key: ACCURATE_LLM_MODEL
         value: gemini/gemini-3.5-flash-lite
-      - key: JWT_ALGORITHM
-        value: HS256
-      # Secrets (set in Render dashboard):
-      - key: DATABASE_URL
-        sync: false
-      - key: REDIS_URL
-        sync: false
-      - key: CELERY_BROKER_URL
-        sync: false
-      - key: CELERY_RESULT_BACKEND
-        sync: false
-      - key: JWT_SECRET
-        sync: false
-      - key: GEMINI_API_KEY
-        sync: false
-    autoDeploy: true
-
-databases: []
+      - key: FALLBACK_MODELS
+        value: "[]"
+      - key: MAX_RESPONSE_TOKENS
+        value: "512"

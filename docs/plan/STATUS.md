@@ -18,14 +18,15 @@ Last updated: 2026-12-26.
 Not tested at the baseline: Docker images and compose files, real model calls,
 load, backup and restore.
 
-## Latest full run (phase 2 branch, same machine)
+## Latest full run (phase 4 branch, same machine)
 
 | Check | Result |
 |---|---|
-| Backend tests (SQLite, in-memory Redis and Qdrant) | 390 passed in 47 s with 7 workers |
-| Backend tests (PostgreSQL 16.2, pgvector 0.6.2, application role) | 33 passed |
-| Frontend | 10 passed; type check and build pass |
-| Load, 40 users | [Before and after](../operations/monitoring-observability.md#results-data-path-2026-12-26) |
+| Backend tests (SQLite, in-memory Redis and Qdrant) | 420 passed in 42 s with 7 workers |
+| Backend tests (PostgreSQL 16.2, pgvector 0.6.2, application role) | 36 passed |
+| Frontend | 15 passed; type check and build pass |
+| Widget | 10 passed; type check and build pass |
+| Load, 40 users (phase 2; not repeated) | [Before and after](../operations/monitoring-observability.md#results-data-path-2026-12-26) |
 | Built dashboard in a browser, against the seeded database | Sign-in, knowledge sources and analytics load; no console errors |
 
 Phase 1 also ran a real server by hand; see its rows below.
@@ -64,18 +65,32 @@ embedding model changed), and read "Two database roles" in the
 
 | Id | Checkpoint | State | Acceptance | Commit | Evidence |
 |---|---|---|---|---|---|
-| 2.1 | Load test with a baseline | done | Before and after with conditions recorded | this branch | `load-tests/data_path_locustfile.py`; results linked above |
-| 2.2 | Indexes | done | Every foreign key indexed; models match the migrated database | this branch | Migration 0013, `test_data_path.py`. With all of `migrate.py` it took 12 s on 1,000,000 messages and 500,000 usage rows (`fsync=off`); writes to a table wait while its index builds |
-| 2.3 | Connections: none held during model calls, explicit pool, statement timeout | done | Pool empty while the model answers, on all four chat routes | this branch | `test_data_path.py`; the four cases fail with the fix turned off |
-| 2.4 | Pagination | done | Pages visit every row once, equal timestamps included; at most 200 rows | this branch | `test_data_path.py`, `api-urls.test.ts`. Daily analytics stay unpaged, limited by their date range |
-| 2.5 | N+1 queries | done | Session list uses 3 statements | this branch | Session list, onboarding funnel, `/knowledge-sources` and `/analytics/sources` for the dashboard |
-| 2.6 | Monthly message counter | done | Eight requests at once cannot pass a quota of five | this branch | `test_data_path.py`. Messages stored by the previous release while both run are not counted after a month's first count |
-| 2.7 | Suspending an organization | done | Dashboard, API key and widget get 403; can be lifted | this branch | `test_suspension.py`. Background jobs already queued still run |
-| 2.8 | SDKs call routes that exist | done | Both run against the real app | this branch | `test_sdks.py`. `base_url` is now required: the old default was a host this project has not set up |
+| 2.1 | Load test with a baseline | done | Before and after with conditions recorded | `fbda342` | `load-tests/data_path_locustfile.py`; results linked above |
+| 2.2 | Indexes | done | Every foreign key indexed; models match the migrated database | `fbda342` | Migration 0013, `test_data_path.py`. With all of `migrate.py` it took 12 s on 1,000,000 messages and 500,000 usage rows (`fsync=off`); writes to a table wait while its index builds |
+| 2.3 | Connections: none held during model calls, explicit pool, statement timeout | done | Pool empty while the model answers, on all four chat routes | `fbda342` | `test_data_path.py`; the four cases fail with the fix turned off |
+| 2.4 | Pagination | done | Pages visit every row once, equal timestamps included; at most 200 rows | `fbda342` | `test_data_path.py`, `api-urls.test.ts`. Daily analytics stay unpaged, limited by their date range |
+| 2.5 | N+1 queries | done | Session list uses 3 statements | `fbda342` | Session list, onboarding funnel, `/knowledge-sources` and `/analytics/sources` for the dashboard |
+| 2.6 | Monthly message counter | done | Eight requests at once cannot pass a quota of five | `fbda342` | `test_data_path.py`. Messages stored by the previous release while both run are not counted after a month's first count |
+| 2.7 | Suspending an organization | done | Dashboard, API key and widget get 403; can be lifted | `fbda342` | `test_suspension.py`. Background jobs already queued still run |
+| 2.8 | SDKs call routes that exist | done | Both run against the real app | `fbda342` | `test_sdks.py`. `base_url` is now required: the old default was a host this project has not set up |
 | 2.9 | Roles within an organization | blocked | Permission table tested per role | | Needs the owner's decision below |
 | 2.10 | Retention of messages and events | blocked | Batched deletes by plan | | Needs the owner's decision below |
 
-Phases 3 to 7 are described in [README.md](README.md#phases); their checkpoints
+## Phase 4: demo
+
+Started before phase 3, which the plan allows.
+
+| Id | Checkpoint | State | Acceptance | Commit | Evidence |
+|---|---|---|---|---|---|
+| 4.1 | Demo sign-in and read-only rules | done | A visitor's session is tried on every route; only listed ones answer | this branch | `test_demo.py`; `tests/postgres/test_demo.py`. The published `demo@scout.io` login is turned off by migration 0014 where it still has the published password |
+| 4.2 | Limits per visitor and address | done | 429 after the limit, also through the widget | this branch | `test_demo.py`. Behind a host's proxies the address must be checked there |
+| 4.3 | Daily ceiling on model spending | done | No provider call over the ceiling or without Redis | this branch | `test_ai_budget.py`, streams through LiteLLM's canned provider. Prices come from LiteLLM's bundled list. No real provider was called |
+| 4.4 | Start page, demo banner, messages | done | Waking, limit, budget and refusal are explained | this branch | In a browser at phone size: started the demo with the API stopped and entered when it came back; limit, budget and read-only messages seen. Invented growth numbers removed from the dashboard. The button appears only with `DEMO_ENABLED` |
+| 4.5 | Widget from one script tag | done | Works on a page of another origin | this branch | `widget/tests/chat.test.tsx`; in a browser from an origin the API does not list. Before, the input was disabled until a session existed, and only sending created one |
+| 4.6 | Deployable `render.yaml` | done | Settings load as a closed, capped demo | this branch | `test_render_blueprint.py`. Not deployed |
+| 4.7 | Hosted demo | blocked | Checklist in [decision 0004](../decisions/0004-demo-hosting.md) | | Needs the owner's accounts and choice of plan |
+
+Phases 3 and 5 to 7 are described in [README.md](README.md#phases); their checkpoints
 are added here when the phase starts.
 
 ## Waiting for the owner
@@ -88,4 +103,4 @@ are added here when the phase starts.
 | How long to keep messages and events per plan | For example 30 days on free, 12 months on paid; deleting is permanent | 2 |
 | Error tracker | Sentry free plan, or self-hosted GlitchTip | 7 |
 | What a `member` may do | Today: everything an organization admin can | 2 |
-| Disable the published demo account on any deployment that was seeded | Only the owner has access | now |
+| Disable the published demo account on any deployment that was seeded | Migration 0014 does it when this release is deployed; until then only the owner can | now |

@@ -7,8 +7,8 @@
 workspace has no Scout.io service, so there is nothing to wake or redeploy: the
 backend has to be created. `render.yaml` cannot
 be deployed as written: Render has no free background workers
-([docs](https://render.com/docs/free)), and it names two Gemini models that are
-shut down.
+([docs](https://render.com/docs/free)). It was rewritten in phase 4 for option A or
+B: one web service, no worker.
 
 **The demo needs** one small web process (299 MB resident after import on
 Windows, so 512 MB is tight but workable with one process), PostgreSQL with
@@ -44,12 +44,14 @@ shutdown date is announced. A free-tier key without billing attached is itself a
 hard ceiling, and is the safest way to begin.
 
 **Must be true before the link is published**
-- [ ] `seed-public` is gone and the old demo account is disabled wherever it was seeded
-- [ ] Demo sign-in issues a 30 minute session limited to the demo organization; no password exists
-- [ ] Demo data is read-only, enforced on the server and tested for every write route
-- [ ] Limits per visitor and per address, stored in Redis
-- [ ] Daily spend cap checked before each call; when Redis is down, refuse
-- [ ] Clear messages for cap reached, cold start and outage
-- [ ] The page says it is a demo with sample documents; nothing is mocked and presented as live
-- [ ] `/metrics` and `/docs` are deliberately exposed or not
-- [ ] The dashboard and widget work from the published origin on a phone
+- [x] `seed-public` is gone and the old demo account is disabled wherever it was seeded (migration 0014)
+- [x] Demo sign-in issues a 30 minute session limited to the demo organization; no password exists
+- [x] Demo data is read-only, enforced on the server and tested for every write route
+- [x] Limits per visitor and per address, stored in Redis
+- [x] Daily spend cap checked before each call; when Redis is down, refuse
+- [x] Clear messages for cap reached, cold start and outage
+- [x] The page says it is a demo with sample documents; nothing is mocked and presented as live
+- [x] `/metrics` and `/docs` are deliberately exposed or not: `/docs` yes, `/metrics` no
+- [ ] The dashboard and widget work from the published origin on a phone (checked locally at phone size under the same path; the hosted check needs the service)
+- [ ] The caller's address is right behind the host's proxies ([how](../getting-started/demo-deployment.md#public-demo-on-render))
+- [ ] The sample questions get good answers from the real model
