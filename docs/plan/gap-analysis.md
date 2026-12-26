@@ -76,7 +76,7 @@ These are not on any checklist and matter more than most items that are.
 | Public seeding | `admin.py` `POST /admin/seed-public`, no authentication; the password is in `scripts/seed_demo.py` and on the login page | improve | Remove; generate the password | 1 |
 | Two-factor login | TOTP and recovery codes in `mfa.py`. No attempt limit on `verify-login`; a code can be reused within its window; the secret is encrypted with a key derived from `JWT_SECRET` | improve | Limits now; replay check and separate key later | 1, 6 |
 | Row-level security | Migration 0006 enables it; run: not forced on any table. `usage_billing_records`, `organizations` and `knowledge_vectors` have none. Compose connects as a superuser. Context is lost at the first commit. `get_db` exposes `org_id` as a query parameter on 73 operations (run) | improve | [Decision 0003](../decisions/0003-row-level-security.md) | 1 |
-| Webhook signatures | Razorpay: HMAC over the raw body, constant-time. Outgoing: no secret is ever generated and there is no delivery code, although the docs describe it | improve, add | Sign with a timestamp when delivery is built | 3 |
+| Webhook signatures | Razorpay: HMAC over the raw body, constant-time, but compared as base64 while Razorpay sends hex, so every real event would have been refused. Outgoing: no secret is ever generated and there is no delivery code, although the docs describe it | improve, add | Sign with a timestamp when delivery is built | 3, done |
 | Dependency updates | None. Run: `npm audit` reports 1 critical and 3 high in frontend runtime packages, including `next` | add | Dependabot, audit in CI, locked Python versions | 1 |
 | Argon2id with rehash on login | bcrypt, cost 12 | add | Also removes bcrypt's 72-byte limit; rehash after a successful login | 6 |
 | Server-side API keys | Provider keys stay on the server. Tenant keys are created and hashed but no route accepts them (run: 401). The lookup would run bcrypt on every active key and ignores `expires_at` | improve | [Decision 0005](../decisions/0005-api-key-hashing.md) | 1 |
@@ -92,11 +92,11 @@ These are not on any checklist and matter more than most items that are.
 | Item | Current state and evidence | Verdict | Reason | Phase |
 |---|---|---|---|---|
 | Horizontal scaling | One uvicorn process. Uploads go to local disk; rate limits are in memory; migrations run at start | improve | Object storage, shared limits, migration step | 1 to 3 |
-| Job queue | Four Celery applications share one Redis queue named `celery`. Each worker knows only its own tasks, so it discards the other's: with the embedding and billing workers of the production file both running, tasks go missing. `celery_beat` runs an app with no schedule, so daily analytics never run | improve | One application, named queues. [Decision 0002](../decisions/0002-message-broker.md) | 3 |
+| Job queue | Four Celery applications share one Redis queue named `celery`. Each worker knows only its own tasks, so it discards the other's: with the embedding and billing workers of the production file both running, tasks go missing. `celery_beat` runs an app with no schedule, so daily analytics never run | improve | One application, named queues. [Decision 0002](../decisions/0002-message-broker.md) | 3, done |
 | Stateless servers | Nearly: uploads and rate limits hold state | improve | As above | 2, 3 |
 | Load balancing | nginx with a single upstream; no event-stream settings beyond the response header | improve | Several replicas; the host does this on a managed platform | 7 |
 | Circuit breakers | `core/ai/router.py` has a fallback chain and a 30 s timeout per model, so three dead models cost 90 s | add | Per provider, state in Redis, half-open probe, total deadline | 5 |
-| Idempotency keys | None. Razorpay events are not deduplicated | add | [Decision 0006](../decisions/0006-idempotency.md) | 3 |
+| Idempotency keys | None. Razorpay events are not deduplicated | add | [Decision 0006](../decisions/0006-idempotency.md) | 3, done |
 
 ## Reliable
 
@@ -118,9 +118,9 @@ These are not on any checklist and matter more than most items that are.
 
 | Item | Current state and evidence | Verdict | Reason | Phase |
 |---|---|---|---|---|
-| Transactional outbox and inbox | `domain/event_bus.py` is in process; `publish_sync` calls async handlers without awaiting, and nothing registers them, so no handler has run | add | Events must commit with the data they describe | 3 |
-| Dead-letter queues | None; tasks return `{"status": "failed"}`, which Celery records as success | add | Quorum queue with a dead-letter exchange | 3 |
-| Retries with jitter | Fixed 60 s, three times. Connectors turn every error into `[]`, so a failed fetch is stored as "completed" with 0 chunks | improve | Raise typed errors; exponential backoff with jitter for temporary ones | 1 (errors), 3 |
+| Transactional outbox and inbox | `domain/event_bus.py` is in process; `publish_sync` calls async handlers without awaiting, and nothing registers them, so no handler has run | add | Events must commit with the data they describe | 3, done |
+| Dead-letter queues | None; tasks return `{"status": "failed"}`, which Celery records as success | add | Quorum queue with a dead-letter exchange | 3, done |
+| Retries with jitter | Fixed 60 s, three times. Connectors turn every error into `[]`, so a failed fetch is stored as "completed" with 0 chunks | improve | Raise typed errors; exponential backoff with jitter for temporary ones | 1 (errors), 3, done |
 | Bulkheads, per-tenant fairness | None | add | Separate queues and workers; cap running ingestion and model calls per organization | 3, 5 |
 | Backpressure, load shedding | None | add | 503 with `Retry-After` when model slots are full; refuse a sync if one is already queued | 5 |
 | Embedding cache | None; each question is embedded again | add | Exact-match key: model and text hash. The vector has no tenant data, but keep the tenant in the key so timing reveals nothing | 5 |
@@ -134,7 +134,7 @@ These are not on any checklist and matter more than most items that are.
 | Contracts | Both SDKs call routes that do not exist (`/widget/chatbots/{id}/messages`, `/retrieval/search`) with the API key as Bearer. Their tests mock HTTP | improve | Check in `openapi.json`; run SDK and widget tests against the real app | 2 |
 | RAG evaluation in CI | `scripts/eval_reranker.py` only. The "adversarial" tests assert on mocked replies | add | Small fixed question set: retrieval hit rate every pull request, model-graded nightly | 5 |
 | Accessibility | 1 `aria-` attribute in the dashboard | add | Labels, focus, contrast, axe in CI | 6 |
-| Data export and deletion | Offboarding by a platform admin. No export, and no deletion for one end customer | improve | Export as an async job; delete by `customer_id` | 3 |
+| Data export and deletion | Offboarding by a platform admin. No export, and no deletion for one end customer | improve | Export as an async job; delete by `customer_id` | 7 (moved from 3) |
 | Retired model names | `gemini-1.5-flash`, `text-embedding-004`, `claude-3-haiku-20240307` and `gpt-3.5-turbo` are shut down; `gpt-4o` and `gpt-4o-mini` stop on 2027-01-14 ([Google](https://ai.google.dev/gemini-api/docs/deprecations), [Anthropic](https://platform.claude.com/docs/en/about-claude/model-deprecations), [OpenAI](https://developers.openai.com/api/docs/deprecations)) | improve | Every model in `render.yaml` is gone | 1 |
 | Kafka, Kubernetes, multi-region | None | not suitable | No load that needs them: [0001](../decisions/0001-modular-monolith.md), [0002](../decisions/0002-message-broker.md) | - |
 | Agent orchestration in the product | Fixed pipeline | later | [Decision 0009](../decisions/0009-agent-orchestration.md) | 5 |

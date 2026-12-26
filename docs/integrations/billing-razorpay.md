@@ -88,9 +88,10 @@ Response includes:
 ### `POST /api/v1/webhooks/razorpay`
 
 Handles Razorpay subscription events. **Every payload is verified** via the
-`X-Razorpay-Signature` header — an HMAC-SHA256 of the **raw request body** using the
+`X-Razorpay-Signature` header — a hex HMAC-SHA256 of the **raw request body** using the
 configured webhook secret, compared in constant time. Unsigned or invalid payloads are
-rejected with `400` and never processed.
+rejected with `400` and never processed. `X-Razorpay-Event-Id` counts once, and an event
+older than the last one applied is recorded and ignored.
 
 Supported events:
 
@@ -115,9 +116,9 @@ Estimated cost is computed from `backend/app/core/billing/pricing.py` (per-model
 paise-per-1K prices) and stored in `LLMUsage.cost`. This is the **only** place
 `LLMUsage` is written.
 
-### Daily aggregation (Celery beat)
+### Daily aggregation
 
-`backend/app/tasks/billing_tasks.py` runs on a Celery beat schedule (03:00 UTC daily).
+`backend/app/tasks/billing_tasks.py` runs as a daily job after 03:00 UTC.
 For each org with usage in the current calendar month it:
 
 1. Aggregates `LLMUsage` into prompt/completion/total tokens + estimated cost.
@@ -137,11 +138,13 @@ Overage pricing comes from `plans.py` (`overage_price_paise_per_1k`). Add-on amo
 capped per charge by `MAX_OVERAGE_TOKENS_PER_ADDON` in `pricing.py`; the remainder is
 deferred and can be billed in a follow-up add-on.
 
-### Deploying the beat
+The attempt is recorded before the call. When its result is unknown, the next run looks
+for the add-on at Razorpay before creating one.
 
-The billing beat and worker are separate compose services (`celery_billing_beat`,
-`celery_billing_worker`) in `docker/docker-compose.prod.yml`. The worker app includes
-both `billing_tasks` and `analytics_tasks`.
+Two known gaps, waiting for a decision on when overage should be billed. The add-on is
+created on the first day the allowance is passed, so later overage in that month is
+recorded but not billed. And only the current month is aggregated, so usage after 03:00
+UTC on the last day of a month is not in that month's record.
 
 ## Subscription management
 

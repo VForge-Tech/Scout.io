@@ -20,6 +20,8 @@ class Organization(Base):
     razorpay_customer_id = Column(String(255), nullable=True, index=True)
     razorpay_subscription_id = Column(String(255), nullable=True, index=True)
     suspended_at = Column(DateTime(timezone=True), nullable=True)  # set by a platform admin
+    # When Razorpay made the last event that was applied; older ones are ignored.
+    billing_event_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at = Column(
         DateTime(timezone=True),

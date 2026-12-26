@@ -36,6 +36,8 @@ def fetch(
     method: str = "GET",
     headers: dict[str, str] | None = None,
     json: object = None,
+    content: bytes | None = None,
+    max_redirects: int = MAX_REDIRECTS,
 ) -> Response:
     """Fetch a public http(s) URL, checking every redirect.
 
@@ -54,7 +56,7 @@ def fetch(
     with httpx.Client(
         transport=_transport(), timeout=httpx.Timeout(20, connect=10), trust_env=False
     ) as client:
-        for _ in range(MAX_REDIRECTS + 1):
+        for _ in range(max_redirects + 1):
             client.cookies.clear()
             if target.scheme not in ("http", "https"):
                 raise OutboundError("Only http and https addresses are supported")
@@ -69,6 +71,7 @@ def fetch(
                     "Accept-Encoding": "identity",
                 },
                 json=json,
+                content=content,
                 extensions={"sni_hostname": target.raw_host.decode("ascii")},
             )
             response = client.send(request, stream=True)
@@ -78,7 +81,7 @@ def fetch(
                     if _origin(following) != _origin(target):
                         sent = {}  # they were meant for the first site
                     if response.status_code in (301, 302, 303) and method != "GET":
-                        method, json = "GET", None
+                        method, json, content = "GET", None, None
                     target = following
                     continue
                 body = _read(response, deadline)
@@ -99,7 +102,9 @@ def fetch(
                 )
             finally:
                 response.close()
-    raise OutboundError(f"More than {MAX_REDIRECTS} redirects")
+    raise OutboundError(
+        f"More than {max_redirects} redirects" if max_redirects else "The server answered a redirect"
+    )
 
 
 def _read(response: httpx.Response, deadline: float) -> bytes:

@@ -2,7 +2,8 @@
 
 Exposes:
 - HTTP request rate / latency / error count per endpoint (middleware)
-- Celery task success / failure counts + queue depth (signals + Redis sampler)
+- Background jobs by status and broker queue depth (sampled)
+- Celery task success / failure counts, in the process that ran the task
 - Dependency health gauges reusing ``app.core.health.check_dependencies``
 - LLM provider fallback trigger count
 
@@ -13,6 +14,7 @@ import logging
 import threading
 import time
 import uuid
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from prometheus_client import (
@@ -57,6 +59,17 @@ CELERY_QUEUE_DEPTH = Gauge(
     "scout_celery_queue_depth",
     "Current number of messages pending in the Celery broker queue",
     ["queue"],
+)
+
+JOBS = Gauge(
+    "scout_jobs",
+    "Background jobs by status; dead counts the last 24 hours",
+    ["status"],
+)
+
+JOBS_OVERDUE = Gauge(
+    "scout_jobs_overdue",
+    "Jobs nobody has picked up two minutes after they were due",
 )
 
 DEPENDENCY_HEALTH = Gauge(
@@ -139,23 +152,57 @@ def register_celery_metrics() -> None:
 # Background sampler: queue depth + dependency health
 # ---------------------------------------------------------------------------
 
-QUEUES = ("celery",)
-
-
 def _sample_queue_depths() -> None:
-    settings = get_settings()
-    try:
-        import redis
+    from kombu import Connection
 
-        r = redis.from_url(settings.celery_broker_url or settings.redis_url, socket_connect_timeout=2)
+    from app.celery_app import QUEUES
+
+    url = get_settings().celery_broker_url
+    if not url:
+        return
+    with Connection(url, connect_timeout=2) as connection:
+        connection.ensure_connection(max_retries=1, timeout=3)
         for queue in QUEUES:
+            channel = connection.channel()
             try:
-                CELERY_QUEUE_DEPTH.labels(queue=queue).set(int(r.llen(queue)))
-            except Exception:  # noqa: BLE001
-                CELERY_QUEUE_DEPTH.labels(queue=queue).set(-1)
-        r.close()
-    except Exception as e:  # noqa: BLE001
-        logger.debug("Queue depth sampler failed: %s", e)
+                # Passive: asks for the size without creating the queue.
+                depth = channel.queue_declare(queue=queue, passive=True).message_count
+            except connection.channel_errors:
+                depth = 0  # no worker or job has used it yet
+            else:
+                channel.close()
+            CELERY_QUEUE_DEPTH.labels(queue=queue).set(depth)
+
+
+def _sample_jobs() -> None:
+    """Counts from the table, because nothing scrapes the workers."""
+    from sqlalchemy import func
+
+    from app.db.session import platform_session
+    from app.models import BackgroundJob as Job
+
+    now = datetime.now(timezone.utc)
+    counts = dict.fromkeys(("queued", "sent", "running", "dead"), 0)
+    with platform_session() as db:
+        for status, count in (
+            db.query(Job.status, func.count())
+            .filter(Job.finished_at.is_(None))
+            .group_by(Job.status)
+        ):
+            counts[status] = count
+        counts["dead"] = (
+            db.query(Job)
+            .filter(Job.status == "dead", Job.finished_at > now - timedelta(days=1))
+            .count()
+        )
+        overdue = (
+            db.query(func.count()).select_from(Job)
+            .filter(Job.finished_at.is_(None), Job.due_at < now - timedelta(minutes=2))
+            .scalar()
+        )
+    for status, count in counts.items():
+        JOBS.labels(status=status).set(count)
+    JOBS_OVERDUE.set(overdue)
 
 
 def _sample_dependency_health() -> None:
@@ -178,10 +225,12 @@ class _MetricsSampler(threading.Thread):
 
     def run(self) -> None:
         while not self._stop_event.wait(self.interval):
-            try:
-                _sample_queue_depths()
-            except Exception as e:  # noqa: BLE001
-                logger.debug("Queue depth sampling error: %s", e)
+            if get_settings().celery_enabled:
+                for sample in (_sample_queue_depths, _sample_jobs):
+                    try:
+                        sample()
+                    except Exception as e:  # noqa: BLE001
+                        logger.debug("%s failed: %s", sample.__name__, type(e).__name__)
             try:
                 _sample_dependency_health()
             except Exception as e:  # noqa: BLE001

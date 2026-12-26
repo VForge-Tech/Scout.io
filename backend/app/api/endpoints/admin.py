@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
@@ -7,11 +8,13 @@ from sqlalchemy.orm import Session
 
 from app.api.pagination import MAX_PAGE, Page
 from app.api.deps import get_db_admin, get_db_with_org, require_admin, require_platform_admin
+from app.core import jobs
 from app.core.rate_limit import client_address
 from app.domain.offboarding import OffboardingService
 from scripts.seed_demo import seed_demo
 from app.models import (
     ApiKey,
+    BackgroundJob,
     Chatbot,
     ChatSession,
     KnowledgeSource,
@@ -22,6 +25,7 @@ from app.models import (
     User,
 )
 from app.schemas.audit_log import AuditLogRead
+from app.schemas.job import JobRead
 from app.schemas.llm_usage import LLMUsageRead
 from app.schemas.offboarding import OffboardConfirm, OffboardPreview, OffboardReport
 from app.schemas.organization import OrganizationRead
@@ -280,6 +284,44 @@ def list_llm_usage(
         .limit(limit)
         .all()
     )
+
+
+@router.get("/jobs", response_model=list[JobRead])
+def list_jobs(
+    page: Page = Depends(),
+    job_status: Literal["queued", "sent", "running", "done", "dead"] = Query(
+        "dead", alias="status"
+    ),
+    db: Session = Depends(get_db_admin),
+    admin: User = Depends(require_platform_admin),
+):
+    """Background jobs by status, newest first. "dead" ones are out of attempts."""
+    return page.of(
+        db.query(BackgroundJob).filter(BackgroundJob.status == job_status),
+        BackgroundJob.created_at,
+        BackgroundJob.id,
+        newest_first=True,
+    )
+
+
+@router.post("/jobs/{job_id}/retry", response_model=JobRead)
+def retry_job(
+    job_id: UUID,
+    request: Request,
+    db: Session = Depends(get_db_admin),
+    admin: User = Depends(require_platform_admin),
+):
+    """Queue a dead job again, with all its attempts."""
+    if not jobs.revive(db, job_id):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Only a dead job can be retried, and not while a newer one is waiting",
+        )
+    create_audit_log(
+        db, action="job.retried", user_id=admin.id, details={"job_id": str(job_id)},
+        ip_address=client_address(request),
+    )
+    return db.get(BackgroundJob, job_id)
 
 
 @router.get("/health")

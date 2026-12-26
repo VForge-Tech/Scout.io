@@ -58,7 +58,7 @@ Required secrets per environment:
   creates the application role named in `database_url`
 - `redis_url`, `qdrant_url`, `qdrant_api_key` (optional)
 - `jwt_secret` (min 32 chars; generate with `openssl rand -base64 32`)
-- `celery_broker_url`, `celery_result_backend`
+- `celery_broker_url` (`amqp://` or `redis://`); `celery_result_backend` is optional
 
 Optional secrets:
 
@@ -156,6 +156,8 @@ The demo is described in [demo deployment](demo-deployment.md#public-demo-on-ren
 QDRANT_ENABLED=true      # vector search (falls back to pgvector/keyword)
 LITELLM_ENABLED=true     # AI provider abstraction
 CELERY_ENABLED=true      # background ingestion/aggregation
+JOB_LEASE_SECONDS=120    # a job whose worker is silent this long starts again
+MAX_SYNCS_PER_ORGANIZATION=2
 PGVECTOR_ENABLED=false   # Postgres vector fallback
 OLLAMA_ENABLED=false     # local LLMs
 MOCK_LLM=false           # deterministic mock replies (load testing)

@@ -58,6 +58,9 @@ POSTGRES_TABLES = [
     "api_keys",           # child of users
     "audit_logs",         # child of users (org-scoped rows only)
     "webhooks",           # child of organizations
+    "background_jobs",    # child of organizations
+    "idempotency_keys",   # child of organizations
+    "inbound_events",     # child of organizations
     "usage_billing_records",  # child of organizations
     "message_counts",     # child of organizations
     "users",              # child of organizations

@@ -49,6 +49,18 @@ A visitor of the public demo may use only what `core/demo.py` lists in `ALLOWED`
 A new route is closed to them until it is added there. Do not add one that shows
 other visitors' conversations or that writes.
 
+## Background jobs
+
+`core/jobs.py`: `enqueue(db, kind, ...)` in the transaction of the change, and a function
+registered with `@jobs.job(...)` in `app/tasks/`, in a module that `celery_app.py`
+includes. Never call `.delay()` from a handler: the message can be lost or overtake the
+commit. A job can run twice, so make it safe to repeat; what it leaves uncommitted
+commits with its end. Raise on failure; do not return a status. An event for customers
+is `emit(db, ...)` in `core/webhooks.py`. In tests, `tests/worker.py` does the jobs.
+
+A `POST` that creates something takes `once: Once = Depends()` (`api/idempotency.py`) and
+calls `once.save(...)` before its first commit.
+
 ## Settings
 
 Secrets come from Vault or the environment (`app/core/secrets.py`). Only

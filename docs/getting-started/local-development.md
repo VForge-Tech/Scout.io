@@ -184,11 +184,12 @@ embedding.
 
 ```bash
 cd backend
-celery -A app.tasks.embedding_tasks.celery_app worker --loglevel=info
-celery -A app.tasks.analytics_tasks.celery_app beat --loglevel=info
+celery -A app.celery_app worker --loglevel=info      # on Windows add --pool solo
 ```
 
-Scheduled tasks: daily analytics aggregation, usage billing aggregation.
+One worker takes every queue; `-Q ingestion` limits it. There is no beat process: the
+workers add the daily jobs (analytics, billing, cleanup) themselves. The broker is
+`CELERY_BROKER_URL`, Redis or RabbitMQ.
 
 ## Database migrations
 

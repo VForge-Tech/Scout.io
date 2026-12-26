@@ -44,6 +44,9 @@ class UsageBillingRecord(Base):
     overage_cost = Column(Integer, default=0)  # paise
     reported_to_razorpay = Column(Boolean, default=False)
     razorpay_addon_id = Column(String(255), nullable=True)
+    # Set before asking Razorpay for the add-on: without an add-on id, the request
+    # may or may not have arrived.
+    report_started_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at = Column(
         DateTime(timezone=True),

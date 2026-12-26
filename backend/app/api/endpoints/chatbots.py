@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_db_with_org, user_answer_slot
+from app.api.idempotency import Once
 from app.api.pagination import Page
 from app.core.rate_limit import client_address
 from app.core.billing.limits import assert_chatbot_limit, take_message
@@ -51,6 +52,7 @@ def create_chatbot(
     request: Request,
     db: Session = Depends(get_db_with_org),
     user: User = Depends(get_current_user),
+    once: Once = Depends(),
 ):
     from app.models import Organization
 
@@ -65,15 +67,18 @@ def create_chatbot(
         config=payload.config,
     )
     db.add(chatbot)
-    db.commit()
+    db.flush()
     db.refresh(chatbot)
+    created = ChatbotRead.model_validate(chatbot)
+    once.save(created, status.HTTP_201_CREATED)
+    db.commit()
     create_audit_log(
         db, action="chatbot.created", user_id=user.id,
         organization_id=user.organization_id,
         details={"chatbot_id": str(chatbot.id), "name": chatbot.name},
         ip_address=client_address(request),
     )
-    return chatbot
+    return created
 
 
 @router.get("/{chatbot_id}", response_model=ChatbotRead)
