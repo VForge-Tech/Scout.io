@@ -1,0 +1,55 @@
+# Status
+
+Update this in the same commit as the work. States: `todo`, `doing`, `done`,
+`blocked`. "Done" needs evidence someone else can repeat.
+
+Last updated: 2026-12-26.
+
+## Baseline (`a073fc9`, Windows 11, Python 3.12)
+
+| Check | Result |
+|---|---|
+| Backend tests (SQLite) | 223 passed, 8 skipped, 10 errors in 243 s. The errors are fixtures in `test_offboarding.py` patching a removed name |
+| Frontend | 6 passed; type check and build pass |
+| Widget | 5 passed; type check and build pass |
+| Migrations | 0001 to 0010 apply on PostgreSQL 16.2 |
+| Hosted dashboard | Page loads; login cannot reach the API; the API host gave no response in 110 s |
+
+Not tested at the baseline: Docker images and compose files, real model calls,
+load, backup and restore.
+
+## Phase 0
+
+| Id | Checkpoint | State | Acceptance | Commit | Evidence |
+|---|---|---|---|---|---|
+| 0.1 | Plan documents | done | Every checklist item judged with evidence | this commit | [gap analysis](gap-analysis.md) |
+
+## Phase 1: safety, test base, working core path
+
+| Id | Checkpoint | State | Acceptance | Commit | Evidence |
+|---|---|---|---|---|---|
+| 1.1 | Test base and locked dependencies | todo | Suite passes in parallel from a clean install; `.env` in a parent folder is ignored | | |
+| 1.2 | Remove `seed-public`, generate the demo password | todo | Route gives 404; no published password; a test lists every unauthenticated route | | |
+| 1.3 | CI on `main`, PostgreSQL service, audits, secret scan | todo | Workflow runs on push and pull request | | |
+| 1.4 | API keys: hash lookup, expiry, `X-API-Key` | todo | Expired key 401; valid key works on tenant routes, not on key or MFA routes | | |
+| 1.5 | Outbound request guard | todo | Private, metadata, redirect and rebinding cases refused | | |
+| 1.6 | Limits on login, MFA and widget sessions | todo | 429 after the limit; counters shared through Redis | | |
+| 1.7 | Forced row-level security | todo | On PostgreSQL as a non-owner role: no context gives no rows; context survives commit; cross-tenant write refused | | |
+| 1.8 | Core answer path | todo | Question reaches the model; two tenants' chunks coexist; pgvector search returns results | | |
+| 1.9 | Broken endpoints: upload, organization update, readiness, Vault values, connector errors | todo | One regression test each | | |
+| 1.10 | Hosted dashboard calls the API by absolute URL; widget message contract | todo | Tests on both; needs a live check after deployment | | |
+| 1.11 | Compose and image builds | todo | `docker compose build` passes | | |
+
+Phases 2 to 7 are described in [README.md](README.md#phases); their checkpoints
+are added here when the phase starts.
+
+## Waiting for the owner
+
+| Decision | Options | Needed for |
+|---|---|---|
+| Hosting and monthly budget | [Decision 0004](../decisions/0004-demo-hosting.md) | 4 |
+| Domain | Any; dashboard and API must share it | 6 |
+| Model provider key and daily cap | Gemini free tier first | 4 |
+| Error tracker | Sentry free plan, or self-hosted GlitchTip | 7 |
+| What a `member` may do | Today: everything an organization admin can | 2 |
+| Disable the published demo account on any deployment that was seeded | Only the owner has access | now |

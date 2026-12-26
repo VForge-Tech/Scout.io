@@ -17,6 +17,7 @@ with environment setup and the operations section.
 
 | Doc | Contents |
 |-----|----------|
+| [Target architecture](architecture/target-architecture.md) | Where the system is going: data flow, failure modes, scaling path |
 | [System architecture](architecture/system-architecture.md) | Full platform overview, API surface, pipeline, data model, RLS |
 | [Tech stack](architecture/tech-stack.md) | Technology choices and rationale |
 | [Data & memory model](architecture/data-model.md) | Memory framework, caching, context optimization |
@@ -51,7 +52,9 @@ with environment setup and the operations section.
 
 | Doc | Contents |
 |-----|----------|
-| [Roadmap](roadmap.md) | Development phases, progress tracker, product requirements |
+| [Production plan](plan/README.md) | Goals, phases, risks; with [status](plan/STATUS.md) and [gap analysis](plan/gap-analysis.md) |
+| [Decisions](decisions/README.md) | One short record per decision |
+| [Roadmap](roadmap.md) | History: earlier phases and product requirements |
 
 ## Repository root documents
 
