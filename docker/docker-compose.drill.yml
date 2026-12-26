@@ -1,0 +1,22 @@
+# On top of docker-compose.staging.yml for scripts/drill.sh. Not for real data: the
+# "S3 storage" is a test server that keeps everything in memory.
+services:
+  backend:
+    environment:
+      - MOCK_LLM=true
+  celery_worker:
+    environment:
+      - MOCK_LLM=true
+  s3:
+    image: motoserver/moto:5.2.7
+    restart: "no"
+  backup:
+    environment:
+      - S3_ENDPOINT=http://s3:5000
+      - S3_BUCKET=drill-backups
+      - S3_ACCESS_KEY=drill
+      - S3_SECRET_KEY=drill
+      - BACKUP_ON_START=false
+    depends_on:
+      s3:
+        condition: service_started

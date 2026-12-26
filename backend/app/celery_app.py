@@ -4,13 +4,16 @@
 needed: the relay adds the daily jobs. See docs/decisions/0002-message-broker.md.
 """
 
+import tempfile
 import threading
+from pathlib import Path
 
 from celery import Celery, signals
 from kombu import Exchange, Queue
 
 from app.core.config import get_settings
 from app.core.metrics import register_celery_metrics
+from app.core.telemetry import setup_error_reports, setup_traces
 
 settings = get_settings()
 register_celery_metrics()
@@ -70,6 +73,28 @@ def publish(job, queue: str) -> None:
     run_job.apply_async(args=[str(job.id)], queue=queue, retry=False, confirm_timeout=5)
 
 
+@signals.setup_logging.connect
+def _json_logs(**_):
+    from app.core.logging_config import setup_logging
+
+    setup_logging()
+
+
+@signals.celeryd_init.connect
+def _error_reports(**_):
+    setup_error_reports()
+
+
+# For the health check in the Compose files: old when the worker lost the broker, hangs
+# or never started.
+ALIVE = Path(tempfile.gettempdir()) / "scout-worker-alive"
+
+
+@signals.heartbeat_sent.connect
+def _still_alive(**_):
+    ALIVE.touch()
+
+
 @signals.worker_ready.connect
 def _start_relay(**_):
     from app.core.jobs import relay_forever
@@ -90,3 +115,4 @@ def _own_connections(**_):
     from app.db.session import engine
 
     engine.dispose(close=False)
+    setup_traces("scout-worker")  # its sending thread does not survive a fork

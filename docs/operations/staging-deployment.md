@@ -10,8 +10,9 @@ so it never touches production data or secrets:
 
 - Its own **Postgres** (database `scout_staging`), **Redis**, and **Qdrant** instances with
   separate volumes (`staging_*`).
-- Its own **Vault** instance with a separate volume; backend runs with
-  `DEPLOYMENT_ENV=staging` so secrets are read from `secret/scout-io/staging/*`.
+- Optionally its own **Vault** instance with a separate volume; the backend runs with
+  `DEPLOYMENT_ENV=staging`, reads `secret/scout-io/staging/*` when Vault answers and the
+  environment otherwise.
 - A **staging-only subdomain** (`staging.scout.io` by default) in the nginx config.
 - Staging/test **Razorpay keys** via the staging Vault (never production keys).
 - Staging host ports default to `8080`/`8443` (HTTP/HTTPS) so staging can run alongside
@@ -24,12 +25,13 @@ so it never touches production data or secrets:
 
 | Service | Notes |
 | --- | --- |
-| `vault` | Staging Vault (file backend, `staging_vault_data` volume) |
+| `vault` | Optional, profile `vault`. Has to be initialised and unsealed by hand |
 | `postgres` | `scout_staging` DB, `staging_postgres_data` volume |
 | `redis` | `staging_redis_data` volume |
 | `qdrant` | `staging_qdrant_data` volume |
 | `backend` | `DEPLOYMENT_ENV=staging`, GHCR image by default, Vault + env fallbacks |
 | `frontend` | GHCR image, built with staging API/WS URLs |
+| `backup` | Profile `backup`; see [backup and recovery](disaster-recovery.md) |
 | `nginx` | `nginx.staging.conf`, staging subdomain, TLS certs from `./nginx/ssl` |
 | `rabbitmq` | Job broker, `staging_rabbitmq_data` volume; set `RABBITMQ_PASSWORD` |
 | `celery_worker` / `celery_jobs_worker` | Ingestion, and all other jobs (GHCR backend image) |
@@ -64,20 +66,18 @@ STAGING_POSTGRES_USER=scout
 STAGING_POSTGRES_PASSWORD=<strong-staging-password>
 STAGING_POSTGRES_DB=scout_staging
 
-# Vault (any value is fine; secrets can also be provided via env fallbacks)
-STAGING_VAULT_TOKEN=staging-root-token
-
-# URLs (defaults shown)
-STAGING_API_URL=https://staging.scout.io
-STAGING_WS_URL=wss://staging.scout.io/ws
+STAGING_APP_DB_PASSWORD=<another one>
+STAGING_JWT_SECRET=<openssl rand -base64 32>
+RABBITMQ_PASSWORD=<another one>
 
 # Ports (defaults shown)
 STAGING_HTTP_PORT=8080
 STAGING_HTTPS_PORT=8443
 ```
 
-For GHCR deploys set `IMAGE_NAMESPACE` (your GitHub org/namespace) and `IMAGE_TAG`
-(`latest` or a commit SHA).
+The images come from `ghcr.io/vforge-tech/scout.io`; set `IMAGE_NAMESPACE` for another
+repository. `scripts/deploy.sh` keeps `IMAGE_TAG` in this file. The dashboard calls the API on
+its own address.
 
 ### 4. TLS certificates
 
@@ -92,8 +92,11 @@ falls back to the env vars baked into the compose file. To use Vault (required f
 Razorpay test keys), exec into the vault container and write the secrets:
 
 ```bash
+docker compose -f docker-compose.staging.yml --profile vault up -d vault
 docker compose -f docker-compose.staging.yml exec vault sh
-vault login <STAGING_VAULT_TOKEN>
+vault operator init    # once; keep the keys and the token
+vault operator unseal  # three times, and after every restart
+vault login
 vault secrets enable -path=secret kv-v2
 vault kv put secret/scout-io/staging/razorpay_key_id value=rzp_test_xxx
 vault kv put secret/scout-io/staging/razorpay_key_secret value=...
@@ -103,16 +106,26 @@ vault kv put secret/scout-io/staging/razorpay_webhook_secret value=...
 When Vault is healthy, the env-var fallbacks are ignored for secrets that exist in
 Vault, so staging never falls through to production credentials.
 
-### 6. Deploy
+### 6. Deploy and go back
+
+<a id="deploy-and-go-back"></a>
 
 ```bash
-cd docker
-docker compose -f docker-compose.staging.yml pull        # pull GHCR images (if using images)
-docker compose -f docker-compose.staging.yml up -d       # build or start everything
-docker compose -f docker-compose.staging.yml ps          # verify all healthy
+export COMPOSE_FILE=docker/docker-compose.staging.yml
+docker compose up -d --wait      # the first time
+scripts/deploy.sh <commit>       # afterwards; the images are tagged with the commit
 ```
 
+`deploy.sh` pulls the images, replaces the API, the workers and the dashboard, and waits
+until `/health/ready` answers. When it does not within `DEPLOY_TIMEOUT` seconds (300), the
+release before starts again and the command fails. With one copy of the API there are some
+seconds without answers; `docker compose up -d --scale backend=2` limits that to the request in
+progress for a copy that dies, not for a deployment, which replaces all of them. The same script deploys production
+(`COMPOSE_FILE=docker/docker-compose.yml:docker/docker-compose.prod.yml`).
+
 ### 7. Migrations
+
+They run when the API starts. By hand:
 
 ```bash
 docker compose -f docker-compose.staging.yml exec backend python scripts/migrate.py
@@ -146,11 +159,10 @@ Postgres/Redis/Qdrant/Vault — identical to the first deploy.
 
 - `.github/workflows/build.yml` builds and pushes `backend`, `frontend`, and `widget`
   images to GHCR on merge to `main` (tagged with the commit SHA + `latest`).
-- A future `deploy-staging.yml` (Sprint 4.2 follow-up) will SSH to the staging host and
-  run `docker compose pull && up -d` using the SHA-tagged images. Until then, deploys are
-  manual via the steps above.
-- Staging secrets required in GitHub when that workflow is added: `STAGING_HOST`,
-  `STAGING_SSH_USER`, `STAGING_SSH_KEY`, `STAGING_VAULT_TOKEN`.
+- `drill.yml` starts this Compose file on a machine of GitHub and runs the restore, rollback
+  and failover drills.
+- Nothing deploys by itself. There is no host yet; `scripts/deploy.sh` is what such a workflow
+  would run on it.
 
 ## Isolation guarantees
 
@@ -176,11 +188,12 @@ Postgres/Redis/Qdrant/Vault — identical to the first deploy.
 | --- | --- | --- |
 | `.github/workflows/ci.yml` | Every pull request and every push to `main` | Backend tests on SQLite and on PostgreSQL with pgvector, one migration head, frontend and widget tests, type checks and builds, compose validation and a backend image build, dependency audits and a secret scan of new commits. |
 | `.github/workflows/build.yml` | Push to `main` (after merge) | Build and push `backend`, `frontend`, and `widget` images to GitHub Container Registry (GHCR), tagged with the commit SHA and `latest`. |
+| `.github/workflows/drill.yml` | Pull requests that touch Docker, migrations or its scripts; every three months; by hand | Restore, rollback and failover drills on the staging Compose file. |
 
-There is **no** `deploy-staging.yml` yet. Staging deployment is deferred until the
-staging environment (docker-compose.staging.yml, staging host, docs/operations/staging-deployment.md) is built
-in Sprint 4.2; at that point add a workflow that deploys the freshly built images via SSH +
-`docker compose pull && up -d` (or the host's actual deploy mechanism).
+`ci.yml` also tests the alert rules, checks the shell scripts and scans the backend image for
+known vulnerabilities; a critical one that an update would fix stops it. The published images
+carry a list of their contents (SBOM) and where they were built:
+`docker buildx imagetools inspect <image> --format '{{ json .SBOM }}'`.
 
 ## Required status checks on `main` (branch protection)
 
@@ -212,8 +225,20 @@ merge, and `build.yml` will only run on `main` after a merged, tested PR.
 - Staging/production deploys (future) will need `STAGING_HOST`, `STAGING_SSH_USER`,
   `STAGING_SSH_KEY`, and `STAGING_VAULT_TOKEN` configured as repository secrets.
 
-## Production deploys
+## Production
 
-Automatic production deploys are intentionally **not** wired up. They stay manual/gated
-until the disaster-recovery work (Sprint 6) is in place, at which point a separate,
-approval-gated deploy workflow can be added on top of the same GHCR image pipeline.
+Nothing deploys to production by itself. Before the first start:
+
+1. `docker/.env`: `POSTGRES_PASSWORD`, `RABBITMQ_PASSWORD`, `GRAFANA_ADMIN_PASSWORD`,
+   `VAULT_TOKEN`, the `S3_` values of the [backup](disaster-recovery.md) and
+   `SLACK_WEBHOOK_URL`. Compose stops when one of the first three is missing.
+2. `docker compose up -d vault`, then initialise and unseal it and store the secrets
+   ([security](security-and-compliance.md)). Production reads secrets only from Vault. The rest does
+   not start while Vault is sealed, which it is after every restart of its container.
+3. Certificates in `docker/nginx/ssl/`.
+4. `docker compose up -d --wait`.
+
+Only nginx listens on the outside. Grafana (3001), Prometheus (9090), Loki (3100) and
+Alertmanager (9093) listen on the machine itself; reach them with
+`ssh -L 3001:localhost:3001 <host>`. The drills use the staging file; this one was only checked
+for being valid.

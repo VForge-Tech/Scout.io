@@ -56,3 +56,6 @@ frontend/test-results/
 
 # Copied from widget/dist when the site is built
 frontend/public/widget/
+
+# TLS certificates of the Compose installations
+docker/nginx/ssl/

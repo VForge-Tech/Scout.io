@@ -142,3 +142,22 @@ def test_api_key_works_under_row_level_security(client):
     r = client.post("/api/v1/chatbots", json={"name": "Bot"}, headers=headers)
     assert r.status_code == 201, r.text
     assert len(client.get("/api/v1/chatbots", headers=headers).json()) == 1
+
+
+def test_deleting_a_customer_stays_inside_the_organization(client, pgvector):
+    a, b = _register(client, "alpha"), _register(client, "beta")
+    for headers in (a, b):
+        bot = client.post("/api/v1/chatbots", json={"name": "Bot"}, headers=headers).json()["id"]
+        visitor = client.post(
+            "/api/v1/widget/sessions", json={"chatbot_id": bot, "customer_id": "ann"}
+        ).json()
+        token = {"Authorization": f"Bearer {visitor['token']}"}
+        r = client.post("/api/v1/widget/messages", json={"content": "Hello"}, headers=token)
+        assert r.status_code == 200, r.text
+    path, ann = "/api/v1/organizations/me/customers", {"customer_id": "ann"}
+    exported = client.post(f"{path}/export", json=ann, headers=a).json()["conversations"]
+    assert [m["role"] for c in exported for m in c["messages"]] == ["user", "assistant"]
+    deleted = client.post(f"{path}/delete", json=ann, headers=a)
+    assert deleted.json() == {"conversations": 1, "messages": 2}, deleted.text
+    with platform_session() as db:
+        assert db.query(Message).count() == 2

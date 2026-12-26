@@ -174,7 +174,19 @@ jobs:
           touch backend/.env frontend/.env
           docker compose -f docker/docker-compose.quickstart.yml --profile quick-start config -q
           docker compose -f docker/docker-compose.staging.yml config -q
-          RABBITMQ_PASSWORD=x docker compose -f docker/docker-compose.yml -f docker/docker-compose.prod.yml --profile full config -q
+          docker compose -f docker/docker-compose.staging.yml -f docker/docker-compose.drill.yml --profile backup config -q
+          export RABBITMQ_PASSWORD=x POSTGRES_PASSWORD=x GRAFANA_ADMIN_PASSWORD=x
+          docker compose -f docker/docker-compose.yml -f docker/docker-compose.prod.yml --profile full config -q
+
+      - name: Shell scripts
+        run: shellcheck -x -P docker/backup -P . scripts/{restore,deploy,drill}.sh docker/backup/*.sh
+
+      - name: Alert rules and their tests
+        run: |
+          run() { docker run --rm -v "$PWD/docker:/docker:ro" --entrypoint "$1" "${@:2}"; }
+          run promtool prom/prometheus:v2.53.0 check rules /docker/prometheus/alerts.yml
+          run promtool prom/prometheus:v2.53.0 test rules /docker/prometheus/alerts_test.yml
+          run amtool prom/alertmanager:v0.27.0 check-config /docker/alertmanager/alertmanager.yml
 
       - name: Build the backend image
         run: docker compose -f docker/docker-compose.quickstart.yml --profile quick-start build backend
@@ -183,6 +195,13 @@ jobs:
         run: |
           image=$(docker compose -f docker/docker-compose.quickstart.yml --profile quick-start config --images | grep backend)
           docker run --rm "$image" sh -c 'test ! -e /app/.env && test ! -e /app/tests && python -c "import fastapi, sqlalchemy, pypdf, qrcode" && git --version'
+          echo "image=$image" >>"$GITHUB_ENV"
+
+      # Only what an update would fix; the rest is in the log.
+      - name: Known vulnerabilities in the image
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock anchore/grype:v0.124.0 \
+            "docker:$image" --only-fixed --fail-on critical
 
   security:
     name: Dependency audit and secret scan

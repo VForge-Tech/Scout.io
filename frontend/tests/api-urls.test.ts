@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it, vi, afterEach } from 'vitest';
-import { api, apiUrl } from '../src/lib/api';
+import { api, apiUrl, resolveApiBase } from '../src/lib/api';
 
 function files(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
@@ -17,6 +17,10 @@ afterEach(() => {
 describe('API addresses', () => {
   it('apiUrl is absolute', () => {
     expect(apiUrl('/auth/login')).toMatch(/^https?:\/\/.+\/api\/v1\/auth\/login$/);
+  });
+
+  it('the images call the API on their own address', () => {
+    expect(resolveApiBase('/')).toBe('/api/v1');
   });
 
   it('no page fetches a relative API path', () => {

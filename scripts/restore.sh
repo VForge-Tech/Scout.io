@@ -1,56 +1,52 @@
 #!/usr/bin/env bash
-# Scout.io disaster-recovery restore wrapper.
+# Restore a Compose installation from its backup.
 #
-# Runs the backup container's restore.sh against the host Docker daemon, so the
-# script needs only: a running Docker, the backup image, and object-store creds.
+#   scripts/restore.sh [--yes] [TIMESTAMP]    default: the newest finished backup
+#   scripts/restore.sh --list
 #
-# Usage (from repo root):
-#   scripts/restore.sh --timestamp 20260815T030000Z [--project scout] [--latest]
+# The backup is downloaded, checked and loaded next to the live database while the
+# application keeps running. Only then the application stops, the databases change places
+# and it starts again. What was live stays as a database of another name.
 #
-# The restore itself (docker/backup/restore.sh) runs inside the container with
-# the host docker.sock mounted so it can drive docker compose.
+# Which installation: COMPOSE_FILE, COMPOSE_PROFILES and COMPOSE_PROJECT_NAME, as for
+# docker compose itself. See docs/operations/disaster-recovery.md.
 set -euo pipefail
+cd "$(dirname "$0")/.."
+export COMPOSE_PATH_SEPARATOR=:
+export COMPOSE_FILE="${COMPOSE_FILE:-docker/docker-compose.yml:docker/docker-compose.prod.yml}"
+export COMPOSE_PROFILES="${COMPOSE_PROFILES:-full}"
+APP=(backend celery_worker celery_jobs_worker)
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-PROJECT="${PROJECT:-scout}"
-
-# Which compose file(s) to rebuild. Default: the production stack is the base
-# compose layered with the prod overlay, so pass both (-f list, space separated).
-# Override for scratch/DR tests:  COMPOSE_FILE="docker/docker-compose.scratch.yml"
-COMPOSE_REL="${COMPOSE_FILE:-docker/docker-compose.yml docker/docker-compose.prod.yml}"
-
-# Build the backup image if not present.
-if ! docker image inspect scout-backup >/dev/null 2>&1; then
-  echo "[restore] building backup image..."
-  docker build -t scout-backup "${ROOT}/docker/backup"
-fi
-
-# Object-store creds must be present in the environment (or docker/.env).
-if [ -z "${S3_ENDPOINT:-}" ] && [ -f "${ROOT}/docker/.env" ]; then
-  set -a; source "${ROOT}/docker/.env"; set +a
-fi
-
-: "${S3_ENDPOINT:?S3_ENDPOINT required (see docker/.env or docs/disaster-recovery.md)}"
-: "${S3_BUCKET:?S3_BUCKET required}"
-
-# The backup container needs to be on the compose network to reach postgres/qdrant.
-NET="$(docker network ls --format '{{.Name}}' | grep -E "^${PROJECT}_default$" | head -1 || true)"
-NET_ARGS=()
-if [ -n "$NET" ]; then
-  NET_ARGS=(--network "$NET")
-fi
-
-# Prefix each compose file with the in-container /app mount.
-IN_FILES=""
-for f in $COMPOSE_REL; do
-  IN_FILES="${IN_FILES:+$IN_FILES }/app/${f}"
+yes=no
+stamp=""
+for argument in "$@"; do
+  case "$argument" in
+    --yes) yes=yes ;;
+    --list) exec docker compose run --rm --no-deps backup /scripts/restore.sh list ;;
+    -*)
+      sed -n '2,14p' "$0" >&2
+      exit 2
+      ;;
+    *) stamp="$argument" ;;
+  esac
 done
+restore() { docker compose run --rm --no-deps backup /scripts/restore.sh "$@"; }
 
-exec docker run --rm "${NET_ARGS[@]}" \
-  -v /var/run/docker.sock:/var/run/docker.sock:ro \
-  -v "${ROOT}":/app:ro \
-  -e S3_ENDPOINT -e S3_BUCKET -e S3_ACCESS_KEY -e S3_SECRET_KEY -e S3_REGION \
-  -e S3_PREFIX -e COMPOSE_FILE="$IN_FILES" -e PROJECT="$PROJECT" \
-  -e POSTGRES_HOST -e POSTGRES_PORT -e POSTGRES_USER -e POSTGRES_PASSWORD -e POSTGRES_DB \
-  -e QDRANT_URL -e QDRANT_COLLECTION \
-  scout-backup /scripts/restore.sh --compose-file "$IN_FILES" "$@"
+docker compose up -d --wait postgres qdrant
+restore prepare "$stamp"
+
+if [ "$yes" != yes ]; then
+  read -r -p "Replace the live data of $(docker compose config --format json |
+    sed -n 's/^  "name": "\(.*\)",$/\1/p') with this backup? Type yes: " answer
+  if [ "$answer" != yes ]; then
+    echo "Nothing was changed."
+    exit 1
+  fi
+fi
+
+docker compose stop "${APP[@]}"
+restore swap
+# Starting the API runs the migrations and gives the application role its access.
+docker compose up -d --wait --wait-timeout 300 backend
+docker compose up -d
+echo "Restored. The previous database is still there; docs/operations/disaster-recovery.md says how to drop it."

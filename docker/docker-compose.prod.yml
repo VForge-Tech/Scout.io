@@ -1,7 +1,20 @@
+# Overlay for production, on top of docker-compose.yml:
+#
+#   cd docker
+#   export COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml COMPOSE_PROFILES=full
+#
+# Only nginx is reachable from outside. Vault has to be initialised once and unsealed
+# after every restart before the rest starts: docs/operations/security-and-compliance.md.
+
 services:
   vault:
     image: hashicorp/vault:1.15
+    ports: !reset []
+    command: server
     environment:
+      VAULT_ADDR: "http://127.0.0.1:8200"  # for the health check
+      VAULT_DEV_ROOT_TOKEN_ID: !reset null
+      VAULT_DEV_LISTEN_ADDRESS: !reset null
       VAULT_LOCAL_CONFIG: '{"backend": {"file": {"path": "/vault/file"}}, "listener": {"tcp": {"address": "0.0.0.0:8200", "tls_disable": true}}}'
       VAULT_API_ADDR: "http://vault:8200"
       VAULT_CLUSTER_ADDR: "https://vault:8201"
@@ -18,11 +31,37 @@ services:
       retries: 3
       start_period: 30s
 
-  backend:
+  postgres:
+    ports: !reset []
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
     restart: always
+
+  redis:
+    ports: !reset []
+    restart: always
+
+  # Several copies: docker compose up -d --scale backend=3
+  backend:
+    image: ghcr.io/${IMAGE_NAMESPACE:-vforge-tech/scout.io}/backend:${IMAGE_TAG:-latest}
+    ports: !reset []
+    restart: always
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/health/ready', timeout=5)"]
+      interval: 10s
+      timeout: 6s
+      retries: 3
+      start_period: 180s  # migrations run first
+    volumes:
+      - uploads:/data/uploads
     labels:
       - logging=promtail
     environment:
+      - DEPLOYMENT_ENV=production
+      - UPLOAD_DIR=/data/uploads
+      - SENTRY_DSN=${SENTRY_DSN:-}
+      - OTEL_EXPORTER_OTLP_ENDPOINT=${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      - RELEASE=${IMAGE_TAG:-latest}
       - DEBUG=false
       - TRUSTED_PROXY_COUNT=1
       - VAULT_ADDR=http://vault:8200
@@ -43,18 +82,17 @@ services:
     build:
       context: ..
       dockerfile: frontend/Dockerfile
-    ports:
-      - "3000:3000"
+      args:
+        NEXT_PUBLIC_API_URL: /  # the same address as the dashboard
+    image: ghcr.io/${IMAGE_NAMESPACE:-vforge-tech/scout.io}/frontend:${IMAGE_TAG:-latest}
     labels:
       - logging=promtail
-    env_file:
-      - ../frontend/.env
     depends_on:
       - backend
     restart: always
 
   nginx:
-    image: nginx:alpine
+    image: nginx:1.30-alpine
     ports:
       - "80:80"
       - "443:443"
@@ -70,12 +108,27 @@ services:
     build:
       context: ..
       dockerfile: backend/Dockerfile
+    image: ghcr.io/${IMAGE_NAMESPACE:-vforge-tech/scout.io}/backend:${IMAGE_TAG:-latest}
+    volumes:
+      - uploads:/data/uploads
     command: celery -A app.celery_app worker -Q ingestion --loglevel=info
+    healthcheck:
+      # The worker touches the file with every heartbeat to the broker.
+      test: ["CMD-SHELL", "find /tmp/scout-worker-alive -mmin -1 | grep -q ."]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
     env_file:
       - ../backend/.env
     labels:
       - logging=promtail
     environment:
+      - DEPLOYMENT_ENV=production
+      - UPLOAD_DIR=/data/uploads
+      - SENTRY_DSN=${SENTRY_DSN:-}
+      - OTEL_EXPORTER_OTLP_ENDPOINT=${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      - RELEASE=${IMAGE_TAG:-latest}
       - VAULT_ADDR=http://vault:8200
       - VAULT_TOKEN=${VAULT_TOKEN}
     depends_on:
@@ -99,12 +152,27 @@ services:
     build:
       context: ..
       dockerfile: backend/Dockerfile
+    image: ghcr.io/${IMAGE_NAMESPACE:-vforge-tech/scout.io}/backend:${IMAGE_TAG:-latest}
+    volumes:
+      - uploads:/data/uploads
     command: celery -A app.celery_app worker -Q celery,webhooks,billing,analytics --loglevel=info
+    healthcheck:
+      # The worker touches the file with every heartbeat to the broker.
+      test: ["CMD-SHELL", "find /tmp/scout-worker-alive -mmin -1 | grep -q ."]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
     env_file:
       - ../backend/.env
     labels:
       - logging=promtail
     environment:
+      - DEPLOYMENT_ENV=production
+      - UPLOAD_DIR=/data/uploads
+      - SENTRY_DSN=${SENTRY_DSN:-}
+      - OTEL_EXPORTER_OTLP_ENDPOINT=${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      - RELEASE=${IMAGE_TAG:-latest}
       - VAULT_ADDR=http://vault:8200
       - VAULT_TOKEN=${VAULT_TOKEN}
     depends_on:
@@ -142,24 +210,22 @@ services:
       start_period: 30s
 
   qdrant:
-    image: qdrant/qdrant:latest
+    image: qdrant/qdrant:v1.21.0
+    environment:
+      QDRANT__TELEMETRY_DISABLED: "true"
     profiles: ["full"]
-    ports:
-      - "6333:6333"
+    ports: !reset []
     volumes:
       - qdrant_data:/qdrant/storage
     restart: always
 
-  # ─── Backup / disaster recovery ───────────────────────────────────────────
-  # Nightly pg_dump + Qdrant snapshot uploaded to S3-compatible object storage.
-  # Runs a backup at startup and then on CRON_SCHEDULE (default 03:00 UTC).
-  # Object-store creds come from docker/.env (S3_ENDPOINT/S3_BUCKET/S3_ACCESS_KEY/
-  # S3_SECRET_KEY). See docs/disaster-recovery.md.
+  # Every night PostgreSQL, Qdrant and the uploaded files go to S3 storage. Needs the
+  # S3_ values in docker/.env. See docs/operations/disaster-recovery.md.
   backup:
     build:
-      context: ../docker/backup
-      dockerfile: Dockerfile
-    profiles: ["full"]
+      context: ./backup
+      args:
+        POSTGRES_VERSION: ${POSTGRES_VERSION:-16}
     environment:
       - S3_ENDPOINT=${S3_ENDPOINT:-}
       - S3_BUCKET=${S3_BUCKET:-}
@@ -168,14 +234,17 @@ services:
       - S3_REGION=${S3_REGION:-us-east-1}
       - S3_PREFIX=${S3_PREFIX:-scout-backups}
       - POSTGRES_HOST=postgres
-      - POSTGRES_PORT=5432
       - POSTGRES_USER=${POSTGRES_USER:-scout}
-      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-changeme}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
       - POSTGRES_DB=${POSTGRES_DB:-scout}
       - QDRANT_URL=http://qdrant:6333
       - QDRANT_COLLECTION=${QDRANT_COLLECTION:-scout_knowledge}
       - CRON_SCHEDULE=${BACKUP_CRON_SCHEDULE:-0 3 * * *}
-      - BACKUP_ON_START=${BACKUP_ON_START:-false}
+      - BACKUP_ON_START=${BACKUP_ON_START:-auto}
+    volumes:
+      - uploads:/uploads
+      - backup_work:/backup
+    profiles: ["full"]
     depends_on:
       postgres:
         condition: service_healthy
@@ -183,11 +252,13 @@ services:
         condition: service_started
     restart: always
 
+  reranker:
+    ports: !reset []
+
   ollama:
     image: ollama/ollama:latest
     profiles: ["full", "ollama"]
-    ports:
-      - "11434:11434"
+    ports: !reset []
     volumes:
       - ollama_data:/root/.ollama
     restart: always
@@ -197,10 +268,8 @@ services:
     profiles: ["full", "pgvector"]
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-scout}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-changeme}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB:-scout}
-    ports:
-      - "5433:5432"
     volumes:
       - pgvector_data:/var/lib/postgresql/data
     restart: always
@@ -211,7 +280,7 @@ services:
   prometheus:
     image: prom/prometheus:v2.53.0
     ports:
-      - "9090:9090"
+      - "127.0.0.1:9090:9090"
     volumes:
       - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
@@ -226,10 +295,10 @@ services:
   grafana:
     image: grafana/grafana:11.1.0
     ports:
-      - "3001:3000"
+      - "127.0.0.1:3001:3000"
     environment:
       - GF_SECURITY_ADMIN_USER=${GRAFANA_ADMIN_USER:-admin}
-      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD:-admin}
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD}
       - GF_USERS_ALLOW_SIGN_UP=false
       - GF_SERVER_ROOT_URL=${GRAFANA_ROOT_URL:-http://grafana:3000}
     volumes:
@@ -244,7 +313,7 @@ services:
   loki:
     image: grafana/loki:3.1.0
     ports:
-      - "3100:3100"
+      - "127.0.0.1:3100:3100"
     volumes:
       - ./loki/loki-config.yml:/etc/loki/loki-config.yml:ro
       - loki_data:/loki
@@ -265,7 +334,7 @@ services:
   alertmanager:
     image: prom/alertmanager:v0.27.0
     ports:
-      - "9093:9093"
+      - "127.0.0.1:9093:9093"
     environment:
       - SLACK_WEBHOOK_URL=${SLACK_WEBHOOK_URL:-}
     volumes:
@@ -279,6 +348,8 @@ services:
     restart: always
 
 volumes:
+  uploads:
+  backup_work:
   rabbitmq_data:
   qdrant_data:
   ollama_data:
