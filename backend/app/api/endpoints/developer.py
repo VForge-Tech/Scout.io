@@ -9,7 +9,7 @@ from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user, get_db_with_org, require_sign_in
+from app.api.deps import get_current_user, get_db_with_org, require_sign_in, user_answer_slot
 from app.api.pagination import Page
 from app.core.config import get_settings
 from app.core.security.api_key_auth import PREFIX_LENGTH, generate_api_key, hash_api_key
@@ -416,7 +416,7 @@ def list_testable_endpoints(
     }
 
 
-@router.post("/test-chatbot/{chatbot_id}")
+@router.post("/test-chatbot/{chatbot_id}", dependencies=[Depends(user_answer_slot)])
 def test_chatbot_endpoint(
     chatbot_id: UUID,
     message: str = "Hello, can you help me?",

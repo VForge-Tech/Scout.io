@@ -2,6 +2,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from app.core.ai.errors import AIUnavailableError
 from app.core.ai.router import AIRouter
 
 
@@ -68,10 +69,8 @@ def test_all_models_fail():
     with patch("app.core.ai.router.litellm_completion") as mock:
         mock.side_effect = Exception("All models failed")
         router = AIRouter(behaviour="balanced")
-        response = router.generate(
-            messages=[{"role": "user", "content": "Hello"}]
-        )
-        assert "having trouble" in response.lower()
+        with pytest.raises(AIUnavailableError):
+            router.generate(messages=[{"role": "user", "content": "Hello"}])
 
 
 def test_different_behaviours():
@@ -147,12 +146,12 @@ def test_generate_stream_mid_stream_failure_stops_and_marks_error():
         assert router.last_stream_error is True
 
 
-def test_generate_stream_all_fail_graceful():
+def test_generate_stream_all_fail():
     with patch("app.core.ai.router.litellm_completion") as mock:
         mock.side_effect = Exception("all failed")
         router = AIRouter(behaviour="balanced")
-        out = list(router.generate_stream([{"role": "user", "content": "Hi"}]))
-        assert "trouble" in "".join(out).lower()
+        with pytest.raises(AIUnavailableError):
+            list(router.generate_stream([{"role": "user", "content": "Hi"}]))
 
 
 def test_temperature_is_left_out_by_default(mock_litellm):

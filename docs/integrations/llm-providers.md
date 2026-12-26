@@ -69,9 +69,25 @@ accept any embedding of the configured dimension.
 `AIRouter.generate()` implements a primary → fallback chain:
 
 1. Try the primary model for the chatbot's behaviour tier.
-2. On failure, step through `FALLBACK_MODELS` in order.
-3. If everything fails, return a graceful error response rather than raising —
-   the pipeline degrades, it never hard-fails the request.
+2. On failure, step through `FALLBACK_MODELS` in order. Each model gets one
+   attempt; the client library's own retries are turned off.
+3. If everything fails, the caller gets status 503 with `Retry-After` and the code
+   `unavailable` (in a stream, an `error` event). An outage is never stored,
+   cached or returned as if it were an answer.
+
+What limits the damage of an outage:
+
+| Part | Behaviour |
+|---|---|
+| Breaker per model (`core/ai/breaker.py`) | After 5 failures in a row the model is skipped for 30 s; then one caller tries it. Shared through Redis. Refused requests (400, 422) do not count; a wrong key or a retired model does |
+| Deadline | `ANSWER_DEADLINE_SECONDS` covers search, all attempts and the stream |
+| Places (`core/ai/slots.py`) | At most `MAX_CONCURRENT_ANSWERS` per process and a share per organization; others get 503 `busy` at once, before the message is counted |
+| Embeddings down | Search matches words instead. Such results and the answers from them are not cached |
+| Vector store down | 503. The model is not asked, because an empty search would read as "no documents" |
+| Redis down | Chat goes on without memory and caches, unless a spending limit is set: then it stops |
+
+`python scripts/outage_drill.py` shows this against a real API process; results are
+in [monitoring](../operations/monitoring-observability.md#results-provider-outage-2026-12-26).
 
 Failure/fallback events increment the `scout_llm_fallback_triggers_total`
 Prometheus counter (see `docs/operations/monitoring-observability.md`), so a
@@ -85,6 +101,20 @@ estimate via `count_tokens`), including the model actually used after
 fallbacks. Estimated cost is computed in `app/core/billing/pricing.py`
 (paise-per-1K) and aggregated monthly by the billing Celery task — see
 `docs/integrations/billing-razorpay.md`.
+
+## Measuring answers
+
+`backend/evaluation/questions.json` holds 40 questions about the sample documents:
+30 with an answer, 6 without one, 4 attacks. CI checks the search and that the
+output filters let correct answers through; its vectors are word counts, so it says
+nothing about an embedding model. To compare real models:
+
+```bash
+cd backend && python scripts/evaluate.py --answers   # costs money; stops at $0.25
+```
+
+It prints right answers per group, seconds, model calls and dollars. Run it before
+changing a model, the system prompt, chunk sizes or the filters.
 
 ## Mock mode (load testing)
 

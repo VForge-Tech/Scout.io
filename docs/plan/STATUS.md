@@ -18,14 +18,14 @@ Last updated: 2026-12-26.
 Not tested at the baseline: Docker images and compose files, real model calls,
 load, backup and restore.
 
-## Latest full run (phase 4 branch, same machine)
+## Latest full run (phase 5 branch, same machine)
 
 | Check | Result |
 |---|---|
-| Backend tests (SQLite, in-memory Redis and Qdrant) | 420 passed in 42 s with 7 workers |
-| Backend tests (PostgreSQL 16.2, pgvector 0.6.2, application role) | 36 passed |
-| Frontend | 15 passed; type check and build pass |
-| Widget | 10 passed; type check and build pass |
+| Backend tests (SQLite, in-memory Redis and Qdrant) | 484 passed in 49 s with 7 workers |
+| Backend tests (PostgreSQL 16.2, pgvector 0.6.2, application role) | 37 passed |
+| Frontend (unchanged since phase 4) | 15 passed; type check and build pass |
+| Widget (unchanged since phase 4) | 10 passed; type check and build pass |
 | Load, 40 users (phase 2; not repeated) | [Before and after](../operations/monitoring-observability.md#results-data-path-2026-12-26) |
 | Built dashboard in a browser, against the seeded database | Sign-in, knowledge sources and analytics load; no console errors |
 
@@ -82,15 +82,31 @@ Started before phase 3, which the plan allows.
 
 | Id | Checkpoint | State | Acceptance | Commit | Evidence |
 |---|---|---|---|---|---|
-| 4.1 | Demo sign-in and read-only rules | done | A visitor's session is tried on every route; only listed ones answer | this branch | `test_demo.py`; `tests/postgres/test_demo.py`. The published `demo@scout.io` login is turned off by migration 0014 where it still has the published password |
-| 4.2 | Limits per visitor and address | done | 429 after the limit, also through the widget | this branch | `test_demo.py`. Behind a host's proxies the address must be checked there |
-| 4.3 | Daily ceiling on model spending | done | No provider call over the ceiling or without Redis | this branch | `test_ai_budget.py`, streams through LiteLLM's canned provider. Prices come from LiteLLM's bundled list. No real provider was called |
-| 4.4 | Start page, demo banner, messages | done | Waking, limit, budget and refusal are explained | this branch | In a browser at phone size: started the demo with the API stopped and entered when it came back; limit, budget and read-only messages seen. Invented growth numbers removed from the dashboard. The button appears only with `DEMO_ENABLED` |
-| 4.5 | Widget from one script tag | done | Works on a page of another origin | this branch | `widget/tests/chat.test.tsx`; in a browser from an origin the API does not list. Before, the input was disabled until a session existed, and only sending created one |
-| 4.6 | Deployable `render.yaml` | done | Settings load as a closed, capped demo | this branch | `test_render_blueprint.py`. Not deployed |
+| 4.1 | Demo sign-in and read-only rules | done | A visitor's session is tried on every route; only listed ones answer | `cfa7fad` | `test_demo.py`; `tests/postgres/test_demo.py`. The published `demo@scout.io` login is turned off by migration 0014 where it still has the published password |
+| 4.2 | Limits per visitor and address | done | 429 after the limit, also through the widget | `cfa7fad` | `test_demo.py`. Behind a host's proxies the address must be checked there |
+| 4.3 | Daily ceiling on model spending | done | No provider call over the ceiling or without Redis | `cfa7fad` | `test_ai_budget.py`, streams through LiteLLM's canned provider. Prices come from LiteLLM's bundled list. No real provider was called |
+| 4.4 | Start page, demo banner, messages | done | Waking, limit, budget and refusal are explained | `cfa7fad` | In a browser at phone size: started the demo with the API stopped and entered when it came back; limit, budget and read-only messages seen. Invented growth numbers removed from the dashboard. The button appears only with `DEMO_ENABLED` |
+| 4.5 | Widget from one script tag | done | Works on a page of another origin | `cfa7fad` | `widget/tests/chat.test.tsx`; in a browser from an origin the API does not list. Before, the input was disabled until a session existed, and only sending created one |
+| 4.6 | Deployable `render.yaml` | done | Settings load as a closed, capped demo | `cfa7fad` | `test_render_blueprint.py`. Not deployed |
 | 4.7 | Hosted demo | blocked | Checklist in [decision 0004](../decisions/0004-demo-hosting.md) | | Needs the owner's accounts and choice of plan |
 
-Phases 3 and 5 to 7 are described in [README.md](README.md#phases); their checkpoints
+## Phase 5: AI resilience
+
+Started before phase 3. Capping ingestion per organization stays in phase 3.
+
+| Id | Checkpoint | State | Acceptance | Commit | Evidence |
+|---|---|---|---|---|---|
+| 5.1 | Breaker, one attempt per model, total deadline | done | A dead model is skipped and comes back; all models together keep the deadline | this branch | `test_ai_outages.py`, over real HTTP. The client library had retried twice, so one dead model took three timeouts, and embeddings had none |
+| 5.2 | Outages are errors, not answers | done | 503 with `Retry-After`; nothing cached or stored | this branch | `test_ai_outages.py`, `test_core_path.py`. API change: callers used to get status 200 with an apology |
+| 5.3 | Embeddings, vector store or Redis down | done | Word matching; no answer without documents; chat without memory | this branch | `test_ai_outages.py`, `tests/postgres/test_flows.py` |
+| 5.4 | Places per process and organization | done | Other requests stay fast; refusal before the message is counted | this branch | `test_ai_outages.py` and the drill. The share per organization is per process, not global |
+| 5.5 | Budget per organization, cache for question vectors | done | One tenant cannot spend another's share | this branch | `test_ai_budget.py`, `test_ai_outages.py`. Off unless set |
+| 5.6 | Provider outage drill | done | Report with conditions | this branch | [Results](../operations/monitoring-observability.md#results-provider-outage-2026-12-26) |
+| 5.7 | Evaluation set and gate in CI | done | CI fails when search gets worse or a filter stops correct answers | this branch | `test_evaluation.py`: right document first for 24 of 30, found for all, with word-count vectors. The gate exposed filters that refused any answer with the word "prompt" and rewrote "Google Pay"; both fixed |
+| 5.8 | Answers from real models | blocked | `scripts/evaluate.py --answers` | | Needs a provider key |
+| 5.9 | Follow-up questions rewritten before the search | todo | Better on the evaluation set ([0009](../decisions/0009-agent-orchestration.md)) | | Needs 5.8 to judge |
+
+Phases 3, 6 and 7 are described in [README.md](README.md#phases); their checkpoints
 are added here when the phase starts.
 
 ## Waiting for the owner

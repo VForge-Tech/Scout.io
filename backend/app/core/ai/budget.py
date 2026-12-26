@@ -13,6 +13,7 @@ from datetime import datetime, timedelta, timezone
 import litellm
 import redis
 
+from app.core.ai.errors import AIBudgetError
 from app.core.config import get_settings
 from app.core.redis_pool import get_redis_client
 
@@ -22,14 +23,6 @@ logger = logging.getLogger(__name__)
 # high side, so that an unknown model cannot be cheaper here than on the bill.
 UNKNOWN_PRICE = (10e-6, 50e-6)
 _KEEP_SECONDS = 2 * 86400
-
-
-class AIBudgetError(Exception):
-    """No model call may be made now. The message is safe to show."""
-
-    def __init__(self, message: str, retry_after: int):
-        super().__init__(message)
-        self.retry_after = retry_after
 
 
 def _price(model: str) -> tuple[float, float]:
@@ -54,12 +47,14 @@ def _seconds_to_midnight(now: datetime) -> int:
 @dataclass
 class Reservation:
     model: str
-    key: str
+    keys: list[str]
     micros: int
 
     def _give_back(self, micros: int) -> None:
         try:
-            get_redis_client().decrby(self.key, micros)
+            client = get_redis_client()
+            for key in self.keys:
+                client.decrby(key, micros)
         except redis.RedisError as exc:
             logger.warning("Budget not corrected, so it counts too much: %s", type(exc).__name__)
 
@@ -83,27 +78,30 @@ class _Unlimited:
     def failed(self, exc: Exception) -> None: ...
 
 
-def reserve(model: str, texts: list[str], max_tokens: int = 0) -> Reservation | _Unlimited:
+def reserve(
+    model: str, texts: list[str], max_tokens: int = 0, organization_id: str | None = None
+) -> Reservation | _Unlimited:
     """Set money aside for one call, or raise ``AIBudgetError``."""
     settings = get_settings()
-    if settings.ai_daily_budget_usd is None:
-        return _Unlimited()
     now = datetime.now(timezone.utc)
-    key = f"ai-spend:{now:%Y-%m-%d}"
+    limits: dict[str, float] = {}
+    if settings.ai_daily_budget_usd is not None:
+        limits[f"ai-spend:{now:%Y-%m-%d}"] = settings.ai_daily_budget_usd
+    if settings.ai_daily_budget_per_org_usd is not None and organization_id:
+        limits[f"ai-spend:{now:%Y-%m-%d}:{organization_id}"] = settings.ai_daily_budget_per_org_usd
+    if not limits:
+        return _Unlimited()
     # Two bytes a token is more than providers count for any common language.
     prompt_tokens = sum(len(t.encode()) // 2 + 10 for t in texts)
-    micros = _micros(model, prompt_tokens, max_tokens)
+    held = Reservation(model, list(limits), _micros(model, prompt_tokens, max_tokens))
     try:
         if not settings.redis_url:
             raise redis.ConnectionError("REDIS_URL is not set")
-        client = get_redis_client()
-        with client.pipeline(transaction=True) as pipe:
-            pipe.set(key, 0, ex=_KEEP_SECONDS, nx=True)
-            pipe.incrby(key, micros)
-            _, total = pipe.execute()
-        if total <= settings.ai_daily_budget_usd * 1e6:
-            return Reservation(model, key, micros)
-        client.decrby(key, micros)
+        with get_redis_client().pipeline(transaction=True) as pipe:
+            for key in limits:
+                pipe.set(key, 0, ex=_KEEP_SECONDS, nx=True)
+                pipe.incrby(key, held.micros)
+            totals = pipe.execute()[1::2]
     except redis.RedisError as exc:
         logger.error("Model calls are refused: the budget cannot be read (%s)", type(exc).__name__)
         raise AIBudgetError(
@@ -111,6 +109,9 @@ def reserve(model: str, texts: list[str], max_tokens: int = 0) -> Reservation | 
             "Try again in a few minutes.",
             retry_after=60,
         ) from exc
+    if all(total <= limit * 1e6 for total, limit in zip(totals, limits.values(), strict=True)):
+        return held
+    held._give_back(held.micros)
     raise AIBudgetError(
         "Today's budget for AI answers is used up. It resets at 00:00 UTC.",
         retry_after=_seconds_to_midnight(now),

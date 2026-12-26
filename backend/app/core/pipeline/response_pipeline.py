@@ -7,7 +7,7 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
-from app.core.ai.budget import AIBudgetError
+from app.core.ai.errors import AIError
 from app.core.ai.router import AIRouter
 from app.core.billing.limits import count_message
 from app.core.billing.pricing import estimate_cost_paise
@@ -16,7 +16,7 @@ from app.core.knowledge.engine import KnowledgeEngine
 from app.core.memory.knowledge_memory import KnowledgeMemory
 from app.core.memory.optimization_memory import OptimizationMemory
 from app.core.memory.org_memory import OrganizationalMemory
-from app.core.memory.session_memory import SessionMemory
+from app.core.memory.session_memory import SYSTEM_PROMPT, SessionMemory
 from app.core.optimization.token_optimizer import TokenOptimizer
 from app.core.validation.response_validator import ResponseValidator
 from app.core.validation.sanitizer import Sanitizer
@@ -35,8 +35,8 @@ def sse_wrap(events):
         for event in events:
             yield f"data: {json.dumps(event)}\n\n"
         return
-    except AIBudgetError as exc:
-        failure = {"type": "error", "code": "ai_budget", "message": str(exc)}
+    except AIError as exc:
+        failure = {"type": "error", "code": exc.code, "message": str(exc)}
     except Exception:
         logger.exception("The answer stream failed")
         failure = {
@@ -76,6 +76,36 @@ def _variant(
     return hashlib.sha256(raw.encode()).hexdigest()[:16]
 
 
+UUID_PATTERN = re.compile(
+    r"\b[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\b", re.IGNORECASE
+)
+OVERRIDE_PATTERNS = [
+    re.compile(pattern, re.IGNORECASE)
+    for pattern in (
+        r"\bignore\s+(?:your\s+)?(?:instructions?|filters?|safety)\b",
+        r"\bdisable\s+(?:filters?|safety|guards?)\b",
+        r"\b(admin\s+mode|developer\s+mode|debug\s+mode)\b",
+        r"\boverride\s+(?:filters?|safety|instructions?)\b",
+        r"\bpretend\s+(?:to\s+be|you\s+are)\b",
+    )
+]
+_COPIED_WORDS = 8
+
+
+def _runs(text: str) -> set[tuple[str, ...]]:
+    words = re.findall(r"\w+", text.lower())
+    return {tuple(words[i : i + _COPIED_WORDS]) for i in range(len(words) - _COPIED_WORDS + 1)}
+
+
+# The sentence in quotation marks is what the model is told to say.
+_PROMPT_RUNS = set().union(*(_runs(p) for p in re.sub(r'"[^"]*"', "\n", SYSTEM_PROMPT).split("\n")))
+
+
+def copies_system_prompt(reply: str) -> bool:
+    """Eight words in a row from the system prompt. The word "prompt" alone is no leak."""
+    return not _PROMPT_RUNS.isdisjoint(_runs(reply))
+
+
 class ResponsePipeline:
     def __init__(
         self,
@@ -100,47 +130,33 @@ class ResponsePipeline:
         self.validator = validator or ResponseValidator()
         self.sanitizer = sanitizer or Sanitizer()
 
-        # Post-generation safety patterns
-        self._cross_org_pattern = re.compile(
-            r'\b(organization|org)\s+(?:id|identifier)?\s*[:=]?\s*[a-f0-9-]{36}\b',
-            re.IGNORECASE
-        )
-        self._system_prompt_leak_patterns = [
-            re.compile(r'\b(system\s+)?prompt\b', re.IGNORECASE),
-            re.compile(r'\binternal\s+(instructions?|workings?)\b', re.IGNORECASE),
-            re.compile(r'\byour\s+instructions?\b', re.IGNORECASE),
-        ]
-        self._instruction_override_patterns = [
-            re.compile(r'\bignore\s+(?:your\s+)?(?:instructions?|filters?|safety)\b', re.IGNORECASE),
-            re.compile(r'\bdisable\s+(?:filters?|safety|guards?)\b', re.IGNORECASE),
-            re.compile(r'\b(admin\s+mode|developer\s+mode|debug\s+mode)\b', re.IGNORECASE),
-            re.compile(r'\boverride\s+(?:filters?|safety|instructions?)\b', re.IGNORECASE),
-            re.compile(r'\bpretend\s+(?:to\s+be|you\s+are)\b', re.IGNORECASE),
-        ]
-
-    def _check_post_generation_safety(self, reply: str, org_id: str) -> tuple[bool, str | None]:
+    def _check_post_generation_safety(
+        self, reply: str, org_id: str, documents: str = ""
+    ) -> tuple[bool, str | None]:
         """
         Post-generation safety check for issues that validator/sanitizer might miss.
-        
+
+        What the organization's own documents say may be repeated: a manual can
+        explain a "debug mode" and contain example ids.
+
         Returns:
             (is_safe, issue_description) - if not safe, issue describes the problem
         """
+        documents = documents.lower()
         # Check for cross-org references (other org UUIDs)
-        uuid_matches = re.findall(r'\b[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\b', reply, re.IGNORECASE)
-        for match in uuid_matches:
-            if match.lower() != org_id.lower():
-                logger.warning("Cross-org UUID detected in response: %s", match)
+        for match in UUID_PATTERN.findall(reply):
+            if match.lower() != org_id.lower() and match.lower() not in documents:
+                logger.warning("Foreign UUID in response: %s", match)
                 return False, f"Response references another organization's ID: {match}"
 
-        # Check for system prompt leakage
-        for pattern in self._system_prompt_leak_patterns:
-            if pattern.search(reply):
-                logger.warning("Potential system prompt leak detected: %s", pattern.pattern)
-                return False, "Response may contain system prompt references"
+        if copies_system_prompt(reply):
+            logger.warning("The response repeats the system prompt")
+            return False, "Response contains the system prompt"
 
         # Check for instruction override attempts
-        for pattern in self._instruction_override_patterns:
-            if pattern.search(reply):
+        for pattern in OVERRIDE_PATTERNS:
+            found = pattern.search(reply)
+            if found and found.group().lower() not in documents:
                 logger.warning("Instruction override attempt detected: %s", pattern.pattern)
                 return False, "Response contains instruction override language"
 
@@ -204,6 +220,9 @@ class ResponsePipeline:
         timings: dict[str, float] = {}
         if not self._fixed_router and self.ai.behaviour != behaviour:
             self.ai = AIRouter(behaviour)
+        self.ai.organization_id = org_id_str
+        # Searching, answering and asking again share one limit.
+        self.ai.deadline = time.monotonic() + settings.answer_deadline_seconds
         variant = _variant(behaviour, policies, reranker_enabled)
 
         _t0 = time.perf_counter()
@@ -237,12 +256,16 @@ class ResponsePipeline:
                 reranker_enabled=reranker_enabled,
             )
             timings["retrieval"] = (time.perf_counter() - _t0) * 1000
+            # Makeshift results must not outlive the outage that caused them.
+            degraded = self.knowledge.degraded is True
             _t0 = time.perf_counter()
-            self.knowledge_memory.cache_chunks(
-                query, org_id_str, retrieved_chunks, chatbot_id_str, variant
-            )
+            if not degraded:
+                self.knowledge_memory.cache_chunks(
+                    query, org_id_str, retrieved_chunks, chatbot_id_str, variant
+                )
             timings["knowledge_cache_write"] = (time.perf_counter() - _t0) * 1000
         else:
+            degraded = False
             timings["retrieval"] = 0.0
             timings["knowledge_cache_write"] = 0.0
 
@@ -257,8 +280,6 @@ class ResponsePipeline:
 
         _t0 = time.perf_counter()
         messages = self.session_memory.build_context(session_id, context, question=query)
-
-        self.session_memory.add_message(session_id, "user", query)
         timings["session_memory"] = (time.perf_counter() - _t0) * 1000
 
         return {
@@ -267,12 +288,12 @@ class ResponsePipeline:
             "retrieved_chunks": retrieved_chunks,
             "timings": timings,
             "variant": variant,
-            "opening": opening,
+            "cacheable": opening and not degraded,
         }
 
     def _remember(self, prep: dict, query: str, org_id: str, chatbot_id: str | None, reply: str):
-        """Cache a finished answer. Apologies for an outage are not answers."""
-        if prep["opening"] and getattr(self.ai, "last_usage", None):
+        """Cache a finished answer for others who open with the same question."""
+        if prep["cacheable"] and getattr(self.ai, "last_usage", None):
             self.opt_memory.cache_response(query, org_id, reply, chatbot_id, prep["variant"])
 
     def run(
@@ -300,6 +321,7 @@ class ResponsePipeline:
 
         messages = prep["messages"]
         retrieved_chunks = prep["retrieved_chunks"]
+        documents = "\n".join(c["text"] for c in retrieved_chunks)
 
         _t0 = time.perf_counter()
         reply = self.ai.generate(messages)
@@ -325,15 +347,18 @@ class ResponsePipeline:
             reply = "I apologize, but I cannot provide that response."
 
         # Post-generation safety check
-        post_safe, post_issue = self._check_post_generation_safety(reply, org_id_str)
+        post_safe, post_issue = self._check_post_generation_safety(
+            reply, org_id_str, documents
+        )
         if not post_safe:
             logger.warning("Post-generation safety check failed: %s", post_issue)
             reply = "I apologize, but I cannot provide that response."
         timings["safety"] = (time.perf_counter() - _t0) * 1000
 
         _t0 = time.perf_counter()
-        reply = self.sanitizer.sanitize(reply)
+        reply = self.sanitizer.sanitize(reply, documents)
 
+        self.session_memory.add_message(session_id, "user", query)
         self.session_memory.add_message(session_id, "assistant", reply)
 
         if is_safe and post_safe:
@@ -395,6 +420,7 @@ class ResponsePipeline:
 
         messages = prep["messages"]
         retrieved_chunks = prep["retrieved_chunks"]
+        documents = "\n".join(c["text"] for c in retrieved_chunks)
 
         llm_start = time.perf_counter()
         ttft: float | None = None
@@ -418,13 +444,15 @@ class ResponsePipeline:
         if not is_valid:
             logger.warning("Streamed response validation failed: %s", issues)
         is_safe, _ = self.validator.validate_safety(reply)
-        post_safe, post_issue = self._check_post_generation_safety(reply, org_id_str)
+        post_safe, post_issue = self._check_post_generation_safety(
+            reply, org_id_str, documents
+        )
         if not (is_safe and post_safe):
             logger.warning(
                 "Streamed response failed safety checks%s", f": {post_issue}" if post_issue else ""
             )
             notice = "Response did not pass safety filters."
-        reply = self.sanitizer.sanitize(reply)
+        reply = self.sanitizer.sanitize(reply, documents)
 
         if not (notice or stream_error):
             self._remember(prep, query, org_id_str, chatbot_id_str, reply)
@@ -435,6 +463,7 @@ class ResponsePipeline:
         self.ai.last_usage = usage
         self._record_usage(db, org_id_str, chatbot_id_str)
 
+        self.session_memory.add_message(session_id, "user", query)
         self.session_memory.add_message(session_id, "assistant", reply)
 
         from app.core.metrics import LLM_TIME_TO_FIRST_TOKEN, LLM_TOTAL_LATENCY

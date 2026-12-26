@@ -1,12 +1,15 @@
 """Vector store on PostgreSQL with pgvector, protected by row-level security."""
 
 import logging
+import re
 
 from sqlalchemy import text
 from sqlalchemy.engine import Connection
 
+from app.core.ai.errors import AIBudgetError
 from app.core.config import get_settings
 from app.core.knowledge.embeddings import EmbeddingService
+from app.core.metrics import KEYWORD_RETRIEVALS
 from app.db.session import engine, org_session, platform_session
 
 settings = get_settings()
@@ -65,6 +68,8 @@ def create_vector_table(connection: Connection, dimension: int) -> None:
 
 
 class PGVectorStore:
+    degraded = False
+
     def __init__(self, embedding_service: EmbeddingService | None = None):
         self.embedding_service = embedding_service or EmbeddingService()
 
@@ -93,7 +98,7 @@ class PGVectorStore:
                 )
             }
         new = [chunk for chunk in chunks if chunk[0] not in known]
-        vectors = self.embedding_service.embed_texts([c[1] for c in new]) if new else []
+        vectors = self.embedding_service.embed_texts([c[1] for c in new], organization_id) if new else []
         ids = [chunk[0] for chunk in chunks]
 
         with org_session(organization_id) as db:
@@ -154,22 +159,39 @@ class PGVectorStore:
     ) -> list[dict]:
         if not organization_id:
             raise ValueError("organization_id is required")
-        vector = _literal(self.embedding_service.embed_query(query))
         condition = "organization_id = :org_id"
-        params = {"vector": vector, "limit": top_k, "org_id": organization_id}
+        params = {"limit": top_k, "org_id": organization_id}
         if chatbot_id:
             condition += " AND chatbot_id = :chatbot_id"
             params["chatbot_id"] = chatbot_id
+
+        self.degraded = False
+        try:
+            params["wanted"] = _literal(
+                self.embedding_service.embed_query(query, organization_id)
+            )
+            score = "1 - (embedding <=> CAST(:wanted AS vector))"
+            order = "embedding <=> CAST(:wanted AS vector)"
+        except AIBudgetError:
+            raise
+        except Exception as exc:
+            logger.error("No vector for the question, using keyword match: %s", exc)
+            self.degraded = True
+            KEYWORD_RETRIEVALS.inc()
+            params["wanted"] = " | ".join(sorted(set(re.findall(r"\w+", query.lower()))))
+            words = "to_tsvector('english', text)"
+            score = f"ts_rank({words}, to_tsquery('english', :wanted))"
+            condition += f" AND {words} @@ to_tsquery('english', :wanted)"
+            order = "score DESC"
 
         with org_session(organization_id) as db:
             rows = db.execute(
                 text(
                     f"""
-                    SELECT id, text, source_id, chunk_index,
-                           1 - (embedding <=> CAST(:vector AS vector)) AS score
+                    SELECT id, text, source_id, chunk_index, {score} AS score
                     FROM knowledge_vectors
                     WHERE {condition}
-                    ORDER BY embedding <=> CAST(:vector AS vector)
+                    ORDER BY {order}
                     LIMIT :limit
                     """
                 ),

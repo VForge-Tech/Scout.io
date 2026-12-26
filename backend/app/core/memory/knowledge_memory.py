@@ -2,7 +2,7 @@ import json
 
 from app.core.config import get_settings
 from app.core.memory.keys import cache_key, count_prefix, delete_prefix
-from app.core.redis_pool import get_redis_client
+from app.core.redis_pool import get_redis_client, with_redis
 
 settings = get_settings()
 
@@ -32,7 +32,7 @@ class KnowledgeMemory:
         if not self.client:
             return None
         key = self._make_key(query, organization_id, chatbot_id, variant)
-        raw = self.client.get(key)
+        raw = with_redis(lambda c: c.get(key), None, self.client)
         if raw:
             try:
                 return json.loads(raw)
@@ -51,7 +51,7 @@ class KnowledgeMemory:
         if not self.client:
             return
         key = self._make_key(query, organization_id, chatbot_id, variant)
-        self.client.setex(key, self.ttl, json.dumps(chunks))
+        with_redis(lambda c: c.setex(key, self.ttl, json.dumps(chunks)), None, self.client)
 
     def purge_org(self, organization_id: str) -> int:
         """Drop every cached retrieval of the organization."""

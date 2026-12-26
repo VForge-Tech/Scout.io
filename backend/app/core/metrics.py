@@ -71,6 +71,22 @@ LLM_FALLBACK_TRIGGERS = Counter(
     ["primary_model", "fallback_model"],
 )
 
+BREAKER_OPENED = Counter(
+    "scout_model_breaker_opened_total",
+    "Number of times a model was taken out of use for a while after repeated failures",
+    ["model"],
+)
+
+ANSWERS_REFUSED = Counter(
+    "scout_answers_refused_total",
+    "Questions refused because too many answers were being written",
+)
+
+KEYWORD_RETRIEVALS = Counter(
+    "scout_keyword_retrievals_total",
+    "Number of searches that matched words because vector search was not possible",
+)
+
 RERANKER_FALLBACKS = Counter(
     "scout_reranker_fallback_triggers_total",
     "Number of times the cross-encoder reranker was unavailable and retrieval "
