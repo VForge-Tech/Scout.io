@@ -5,6 +5,7 @@ from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import APIKeyHeader, HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session, joinedload
 
+from app.core.ai.slots import answer_slot
 from app.core.demo import check_request
 from app.core.security import decode_token
 from app.core.security.api_key_auth import API_KEY_PREFIX, authenticate_api_key
@@ -72,6 +73,12 @@ def get_current_user(
         )
     check_request(request, user, bearer)
     return user
+
+
+def user_answer_slot(user: User = Depends(get_current_user)) -> Generator[None, None, None]:
+    """Hold one of the places for writing answers until the response is sent."""
+    with answer_slot(user.organization_id):
+        yield
 
 
 def require_sign_in(request: Request, user: User = Depends(get_current_user)) -> User:

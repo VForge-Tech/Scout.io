@@ -1,5 +1,7 @@
 """Requests end to end as the application role, with pgvector as the store."""
 
+from uuid import uuid4
+
 import pytest
 from sqlalchemy import text
 
@@ -85,6 +87,20 @@ def test_vectors_are_replaced_and_stay_with_their_tenant(orgs, pgvector):
         assert db.execute(text("SELECT text FROM knowledge_vectors")).scalars().all() == [
             "price of b"
         ]
+
+
+def test_words_are_matched_while_embeddings_are_down(orgs, pgvector, monkeypatch):
+    engine, (a, b) = KnowledgeEngine(), orgs
+    engine.replace_source(uuid4(), a, ["Refunds take five days.", "We sell tents."])
+    engine.replace_source(uuid4(), b, ["Refunds of b take a year."])
+
+    def down(*_args, **_kwargs):
+        raise ConnectionError("provider")
+
+    monkeypatch.setattr(engine.embedding_service, "embed_query", down)
+    hits = engine.retrieve("How long does a refund take? '; & | !", a)
+    assert [hit["text"] for hit in hits] == ["Refunds take five days."] and engine.degraded
+    assert engine.retrieve("?!", a) == []
 
 
 def test_offboarding_removes_one_tenant_only(client, pgvector, tmp_path, monkeypatch):

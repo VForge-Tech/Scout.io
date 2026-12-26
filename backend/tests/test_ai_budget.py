@@ -6,7 +6,8 @@ from unittest.mock import patch
 import pytest
 import redis
 
-from app.core.ai.budget import AIBudgetError, Reservation, reserve
+from app.core.ai.budget import Reservation, reserve
+from app.core.ai.errors import AIBudgetError, AIUnavailableError
 from app.core.ai.router import AIRouter
 from app.core.config import get_settings
 from app.core.knowledge.embeddings import EmbeddingService
@@ -107,10 +108,10 @@ def test_a_refused_request_is_free_and_a_timeout_is_not(budget, fake_redis):
         def __init__(self, status_code):
             self.status_code = status_code
 
-    with _provider(side_effect=ProviderError(429)):
+    with _provider(side_effect=ProviderError(429)), pytest.raises(AIUnavailableError):
         AIRouter().generate(QUESTION)
     assert _spent(fake_redis) == 0
-    with _provider(side_effect=ProviderError(408)):
+    with _provider(side_effect=ProviderError(408)), pytest.raises(AIUnavailableError):
         AIRouter().generate(QUESTION)
     assert _spent(fake_redis) > 0
 
@@ -158,3 +159,14 @@ def test_the_api_answers_503(budget, client, monkeypatch):
     r = client.post(f"/api/v1/developer/test-chatbot/{bot}", headers=headers)
     assert r.status_code == 503 and r.json()["code"] == "ai_budget"
     assert int(r.headers["Retry-After"]) > 0
+
+
+def test_one_organization_cannot_spend_the_share_of_another(monkeypatch, fake_redis):
+    monkeypatch.setattr(get_settings(), "ai_daily_budget_per_org_usd", 0.003)
+    monkeypatch.setattr(get_settings(), "ai_daily_budget_usd", 1.0)
+    held = reserve(MODEL, ["Hello"], 1000, "org-a")
+    with pytest.raises(AIBudgetError):
+        reserve(MODEL, ["Hello"], 1000, "org-a")
+    reserve(MODEL, ["Hello"], 1000, "org-b")
+    held.settle(_usage(10, 10))
+    reserve(MODEL, ["Hello"], 1000, "org-a")  # the correction reached both counters

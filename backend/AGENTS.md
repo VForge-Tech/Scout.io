@@ -36,7 +36,14 @@ application role's grants. A new tenant table needs both policies and `FORCE`;
 
 Every call to a model or embedding provider goes through `reserve()` in
 `core/ai/budget.py` first and settles afterwards; that is what makes
-`AI_DAILY_BUDGET_USD` a ceiling. `AIRouter` and `EmbeddingService` do it already.
+`AI_DAILY_BUDGET_USD` a ceiling. `AIRouter` and `EmbeddingService` do it already,
+together with the breaker and the timeouts. Pass the organization, whose budget pays.
+
+Raise an `AIError` (`core/ai/errors.py`) when there is no answer; never return an
+apology as one. A route that writes answers needs an answer slot
+(`user_answer_slot` in `api/deps.py`). Redis lookups that chat can do without go
+through `with_redis()`; limits that must hold do not. After a change to prompts,
+models, search or filters, run `scripts/evaluate.py`.
 
 A visitor of the public demo may use only what `core/demo.py` lists in `ALLOWED`.
 A new route is closed to them until it is added there. Do not add one that shows

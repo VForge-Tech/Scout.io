@@ -496,7 +496,8 @@ arrive. On completion it records an `LLMUsage` row (now including
   whatever tokens arrived; an `error` event and `stream_error: true` on `done`
   surface the break — the response never silently freezes.
 - **Start failure before any chunk**: the router falls through its fallback model
-  chain as usual.
+  chain as usual. When no model answers, the stream ends with an `error` event
+  and without `done`.
 - **Safety/validation on streamed text**: tokens are already visible, so a failed
   post-hoc check is logged and surfaced as a `notice` instead of silently
   swapping the reply for a refusal.

@@ -85,6 +85,7 @@ def fake_redis(monkeypatch) -> fakeredis.FakeRedis:
     server = fakeredis.FakeServer()
     client = fakeredis.FakeRedis(server=server)
     monkeypatch.setattr("app.core.redis_pool.RedisPool._client", client)
+    monkeypatch.setattr("app.core.redis_pool._paused_until", 0.0)
     monkeypatch.setattr(
         "redis.from_url",
         lambda url, **kw: fakeredis.FakeRedis(

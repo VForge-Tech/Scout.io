@@ -4,8 +4,10 @@ from uuid import UUID
 from qdrant_client import QdrantClient
 from qdrant_client.http import models as qdrant_models
 
+from app.core.ai.errors import AIBudgetError, AIUnavailableError
 from app.core.config import get_settings
 from app.core.knowledge.embeddings import EmbeddingService
+from app.core.metrics import KEYWORD_RETRIEVALS
 
 settings = get_settings()
 logger = logging.getLogger(__name__)
@@ -16,6 +18,8 @@ def _equals(key: str, value: str) -> qdrant_models.FieldCondition:
 
 
 class QdrantStore:
+    degraded = False
+
     def __init__(
         self,
         collection_name: str | None = None,
@@ -63,7 +67,7 @@ class QdrantStore:
         mine = [_equals("source_id", source_id), _equals("organization_id", organization_id)]
         known = self._ids(qdrant_models.Filter(must=mine))
         new = [chunk for chunk in chunks if chunk[0] not in known]
-        vectors = self.embedding_service.embed_texts([c[1] for c in new]) if new else []
+        vectors = self.embedding_service.embed_texts([c[1] for c in new], organization_id) if new else []
 
         points = [
             qdrant_models.PointStruct(
@@ -121,14 +125,14 @@ class QdrantStore:
         
         if not organization_id:
             raise ValueError("organization_id is required")
-        query_vector = self.embedding_service.embed_query(query)
-
         must = [_equals("organization_id", organization_id)]
         if chatbot_id:
             must.append(_equals("chatbot_id", chatbot_id))
         tenant_filter = qdrant_models.Filter(must=must)
 
+        self.degraded = False
         try:
+            query_vector = self.embedding_service.embed_query(query, organization_id)
             search_result = self.client.query_points(
                 collection_name=self.collection_name,
                 query=query_vector,
@@ -136,8 +140,11 @@ class QdrantStore:
                 query_filter=tenant_filter,
                 score_threshold=score_threshold,
             ).points
+        except AIBudgetError:
+            raise
         except Exception as exc:
-            logger.error("Vector search failed, using keyword match: %s", exc)
+            logger.error("Vector search failed, trying keyword match: %s", exc)
+            self.degraded = True
             return self._keyword_search(query, top_k, tenant_filter)
 
         return [
@@ -160,15 +167,20 @@ class QdrantStore:
     ) -> list[dict]:
         keywords = query.lower().split()
         try:
+            if not self.client.collection_exists(self.collection_name):
+                self.degraded = False
+                return []  # nothing was ever indexed
             scroll_result = self.client.scroll(
                 collection_name=self.collection_name,
                 scroll_filter=tenant_filter,
-                limit=100,
+                limit=1000,
             )
         except Exception as exc:
+            # An empty result would read as "there are no documents about this".
             logger.error("Vector store unavailable: %s", exc)
-            return []
+            raise AIUnavailableError from exc
 
+        KEYWORD_RETRIEVALS.inc()
         points = scroll_result[0]
         scored = []
 

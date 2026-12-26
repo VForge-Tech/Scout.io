@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_db
+from app.core.ai.slots import answer_slot
 from app.core.billing.limits import count_message, take_message
 from app.core.config import get_settings
 from app.core.demo import limit_messages
@@ -137,7 +138,16 @@ def create_widget_session(
     )
 
 
-@router.post("/messages", response_model=WidgetMessageResponse)
+def visitor_answer_slot(session: SessionModel = Depends(get_widget_session)):
+    with answer_slot(session.organization_id):
+        yield
+
+
+@router.post(
+    "/messages",
+    response_model=WidgetMessageResponse,
+    dependencies=[Depends(visitor_answer_slot)],
+)
 def send_widget_message(
     payload: WidgetMessageRequest,
     request: Request,
@@ -196,7 +206,7 @@ def send_widget_message(
     )
 
 
-@router.post("/messages/stream")
+@router.post("/messages/stream", dependencies=[Depends(visitor_answer_slot)])
 def send_widget_message_stream(
     payload: WidgetMessageRequest,
     request: Request,

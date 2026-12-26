@@ -89,6 +89,16 @@ class Settings(BaseSettings):
     # Dollars all model calls together may cost per UTC day. Unset means no
     # ceiling. With one, calls are refused while Redis cannot be reached.
     ai_daily_budget_usd: float | None = None
+    # The same for each organization.
+    ai_daily_budget_per_org_usd: float | None = None
+
+    # One attempt at one model, and everything done for one answer together.
+    llm_timeout_seconds: float = 30.0
+    answer_deadline_seconds: float = 60.0
+    embedding_timeout_seconds: float = 10.0
+    # Answers written at the same time by one process, which has 40 threads.
+    max_concurrent_answers: int = 32
+    max_concurrent_answers_per_org: int = 24
 
     # Public demo: visitors enter one read-only organization without an account.
     demo_enabled: bool = False

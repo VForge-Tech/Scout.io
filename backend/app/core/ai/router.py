@@ -1,24 +1,29 @@
 import logging
+import time
 from types import SimpleNamespace
 
 import litellm
 from litellm import completion as litellm_completion
 
+from app.core.ai.breaker import Breaker
 from app.core.ai.budget import reserve
 from app.core.ai.config import get_fallback_chain, get_model_config
+from app.core.ai.errors import AIUnavailableError
 from app.core.config import get_settings
 from app.core.metrics import LLM_FALLBACK_TRIGGERS
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
 
-# Default timeout for LLM calls (30 seconds)
-LLM_TIMEOUT = 30.0
 
 
 class AIRouter:
-    def __init__(self, behaviour: str = "balanced"):
+    def __init__(self, behaviour: str = "balanced", organization_id: str | None = None):
         self.behaviour = behaviour
+        self.organization_id = organization_id  # whose budget pays
+        # time.monotonic() after which no more is attempted. Set by the pipeline
+        # for a whole answer; otherwise each call gets the full time.
+        self.deadline: float | None = None
         model_config = get_model_config(behaviour)
         self.primary_model = model_config.model
         self.max_tokens = model_config.max_tokens
@@ -34,49 +39,27 @@ class AIRouter:
         messages: list[dict],
         max_tokens: int | None = None,
         temperature: float | None = None,
-        stream: bool = False,
     ) -> str:
+        """The whole answer, or ``AIUnavailableError`` when no model gives one."""
         self.last_usage = None
 
         # Load-test mode: deterministic canned reply, no provider call.
         if settings.mock_llm:
             return self._mock_generate(messages, max_tokens)
 
-        fallback_models = get_fallback_chain(self.primary_model)
-        # Some current models refuse any temperature but their default.
-        options = {} if temperature is None else {"temperature": temperature}
-
-        prompt = [m.get("content") or "" for m in messages]
-        for model in fallback_models:
-            budget = reserve(model, prompt, max_tokens or self.max_tokens)
+        for model, breaker, budget, options in self._attempts(messages, max_tokens, temperature):
             try:
-                response = litellm_completion(
-                    model=model,
-                    messages=messages,
-                    max_tokens=max_tokens or self.max_tokens,
-                    **options,
-                    stream=stream,
-                    timeout=LLM_TIMEOUT,
-                )
-                budget.settle(getattr(response, "usage", None))
-                if stream:
-                    content = self._handle_stream(response)
-                    if content:
-                        self.last_usage = self._capture_usage(model, messages, content, response)
-                        return content
+                response = litellm_completion(model=model, messages=messages, **options)
                 content = response.choices[0].message.content
-                if content:
-                    self.last_usage = self._capture_usage(model, messages, content, response)
-                    return content
-            except Exception as e:
-                budget.failed(e)
-                logger.warning("Model %s failed: %s, trying fallback", model, e)
-                LLM_FALLBACK_TRIGGERS.labels(
-                    primary_model=self.primary_model, fallback_model=model
-                ).inc()
+            except Exception as exc:
+                self._failed(model, breaker, budget, exc)
                 continue
-
-        return self._graceful_error_response()
+            breaker.succeeded()
+            budget.settle(getattr(response, "usage", None))
+            if content:
+                self.last_usage = self._capture_usage(model, messages, content, response)
+                return content
+        raise AIUnavailableError
 
     def generate_stream(
         self,
@@ -90,12 +73,11 @@ class AIRouter:
         caller so they can be streamed to the client (SSE). ``last_usage`` is
         populated with the full accumulated content once the stream completes.
 
-        Fallback semantics differ slightly from ``generate()``:
-        - A failure before any chunk is emitted falls through to the next model.
-        - A failure *mid-stream* marks ``last_stream_error`` and stops: the
-          client already saw partial tokens, so retrying a different model
-          would produce duplicated/overlapping text. The caller keeps whatever
-          arrived.
+        - A failure before any text falls through to the next model.
+        - A failure *mid-stream*, or the deadline, marks ``last_stream_error``
+          and stops: the client already saw partial tokens, so retrying a
+          different model would produce duplicated text. The caller keeps
+          whatever arrived.
         """
         self.last_usage = None
         self.last_stream_error = False
@@ -105,52 +87,35 @@ class AIRouter:
             yield self._mock_generate(messages, max_tokens)
             return
 
-        fallback_models = get_fallback_chain(self.primary_model)
-        # Some current models refuse any temperature but their default.
-        options = {} if temperature is None else {"temperature": temperature}
-
-        prompt = [m.get("content") or "" for m in messages]
-        for model in fallback_models:
-            budget = reserve(model, prompt, max_tokens or self.max_tokens)
+        for model, breaker, budget, options in self._attempts(messages, max_tokens, temperature):
+            chunks: list[str] = []
+            reported = None  # the last chunk carries the token counts
             try:
                 response = litellm_completion(
                     model=model,
                     messages=messages,
-                    max_tokens=max_tokens or self.max_tokens,
-                    **options,
                     stream=True,
                     stream_options={"include_usage": True},
-                    timeout=LLM_TIMEOUT,
+                    **options,
                 )
-            except Exception as e:
-                budget.failed(e)
-                logger.warning("Model %s failed to start streaming: %s, trying fallback", model, e)
-                LLM_FALLBACK_TRIGGERS.labels(
-                    primary_model=self.primary_model, fallback_model=model
-                ).inc()
-                continue
-
-            chunks: list[str] = []
-            reported = None  # the last chunk carries the token counts
-            try:
                 for chunk in response:
+                    if time.monotonic() > self._ends:
+                        raise TimeoutError("the answer took too long")
                     reported = getattr(chunk, "usage", None) or reported
                     choices = getattr(chunk, "choices", None) or []
-                    if not choices:
-                        continue
-                    delta = getattr(choices[0], "delta", None)
+                    delta = getattr(choices[0], "delta", None) if choices else None
                     content = getattr(delta, "content", None) or ""
                     if content:
                         chunks.append(content)
                         yield content
-            except Exception as e:
-                logger.warning("Model %s stream broke mid-response: %s", model, e)
-                LLM_FALLBACK_TRIGGERS.labels(
-                    primary_model=self.primary_model, fallback_model=model
-                ).inc()
-                self.last_stream_error = True
-                return
+            except Exception as exc:
+                self._failed(model, breaker, budget, exc)
+                if chunks:
+                    self.last_stream_error = True
+                    return
+                continue
 
+            breaker.succeeded()
             budget.settle(reported)
             content = "".join(chunks)
             if content:
@@ -158,8 +123,39 @@ class AIRouter:
                     model, messages, content, SimpleNamespace(usage=reported)
                 )
                 return
+        raise AIUnavailableError
 
-        yield self._graceful_error_response()
+    def _attempts(self, messages: list[dict], max_tokens: int | None, temperature: float | None):
+        """The models worth trying now, each with its breaker, budget and options."""
+        self._ends = self.deadline or time.monotonic() + settings.answer_deadline_seconds
+        max_tokens = max_tokens or self.max_tokens
+        prompt = [m.get("content") or "" for m in messages]
+        for model in get_fallback_chain(self.primary_model):
+            left = self._ends - time.monotonic()
+            if left < 1:
+                logger.warning("No time left to try %s", model)
+                return
+            breaker = Breaker(model)
+            if not breaker.allows():
+                continue
+            budget = reserve(model, prompt, max_tokens, self.organization_id)
+            options = {
+                "max_tokens": max_tokens,
+                "timeout": min(settings.llm_timeout_seconds, left),
+                # The client would repeat a failed call twice, each with the full
+                # timeout. The next model is the retry.
+                "max_retries": 0,
+            }
+            # Some current models refuse any temperature but their default.
+            if temperature is not None:
+                options["temperature"] = temperature
+            yield model, breaker, budget, options
+
+    def _failed(self, model: str, breaker: Breaker, budget, exc: Exception) -> None:
+        breaker.failed(exc)
+        budget.failed(exc)
+        logger.warning("Model %s failed (%s): %s", model, type(exc).__name__, exc)
+        LLM_FALLBACK_TRIGGERS.labels(primary_model=self.primary_model, fallback_model=model).inc()
 
     def _mock_generate(self, messages: list[dict], max_tokens: int | None) -> str:
         """Deterministic canned reply for MOCK_LLM load-test mode.
@@ -168,8 +164,6 @@ class AIRouter:
         self.last_usage) so downstream billing/validation code paths still run.
         Waits MOCK_LLM_LATENCY_MS first, as a real provider would.
         """
-        import time
-
         time.sleep(settings.mock_llm_latency_ms / 1000)
         user_content = next(
             (m.get("content", "") for m in reversed(messages) if m.get("role") == "user"),
@@ -207,16 +201,6 @@ class AIRouter:
             "completion_tokens": completion_tokens,
             "total_tokens": total_tokens,
         }
-
-    def _handle_stream(self, response) -> str:
-        full_content = ""
-        for chunk in response:
-            delta = chunk.choices[0].delta.content or ""
-            full_content += delta
-        return full_content
-
-    def _graceful_error_response(self) -> str:
-        return "I'm sorry, I'm having trouble processing your request right now. Please try again later."
 
     def count_tokens(self, text: str) -> int:
         try:

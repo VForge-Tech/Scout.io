@@ -119,6 +119,17 @@ TRUSTED_PROXY_COUNT=0
 # Dollars all model calls together may cost per UTC day. Unset: no ceiling.
 # With one, calls are refused while Redis cannot be reached.
 # AI_DAILY_BUDGET_USD=5
+# The same per organization. Both count embeddings too.
+# AI_DAILY_BUDGET_PER_ORG_USD=1
+
+# One attempt at one model; everything for one answer; one question's embedding.
+LLM_TIMEOUT_SECONDS=30
+ANSWER_DEADLINE_SECONDS=60
+EMBEDDING_TIMEOUT_SECONDS=10
+# Answers one process writes at a time. It has 40 threads, and each answer holds
+# one; the rest stays free for other requests. More: start more processes.
+MAX_CONCURRENT_ANSWERS=32
+MAX_CONCURRENT_ANSWERS_PER_ORG=24
 # Conversation memory and answer caches in Redis. Follows CELERY_ENABLED unless set.
 # REDIS_MEMORY_ENABLED=true
 

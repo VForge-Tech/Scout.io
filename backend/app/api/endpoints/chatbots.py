@@ -3,7 +3,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user, get_db_with_org
+from app.api.deps import get_current_user, get_db_with_org, user_answer_slot
 from app.api.pagination import Page
 from app.core.rate_limit import client_address
 from app.core.billing.limits import assert_chatbot_limit, take_message
@@ -120,7 +120,7 @@ def delete_chatbot(
     return None
 
 
-@router.post("/{chatbot_id}/messages/stream")
+@router.post("/{chatbot_id}/messages/stream", dependencies=[Depends(user_answer_slot)])
 def stream_chatbot_message(
     chatbot_id: UUID,
     payload: ChatMessageRequest,

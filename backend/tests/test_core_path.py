@@ -10,6 +10,8 @@ from uuid import uuid4
 
 import pytest
 
+from app.core.ai.errors import AIUnavailableError
+from app.core.memory.session_memory import SessionMemory
 from app.core.config import get_settings
 from app.core.knowledge.engine import KnowledgeEngine
 from app.core.pipeline.response_pipeline import ResponsePipeline
@@ -65,7 +67,7 @@ class TestIndex:
         embedded = []
         real = engine.embedding_service.embed_texts
         monkeypatch.setattr(
-            engine.embedding_service, "embed_texts", lambda t: embedded.extend(t) or real(t)
+            engine.embedding_service, "embed_texts", lambda t, org: embedded.extend(t) or real(t)
         )
         engine.replace_source(source, org, ["one", "two", "two"])
         assert embedded == []
@@ -148,13 +150,15 @@ class TestAnswer:
         self._ask(engine, "first", session="s2")
         assert self._ask(engine, "and for teams?", session="s2")["reply"] == "three"
 
-    def test_an_outage_message_is_not_cached(self, engine, monkeypatch):
+    def test_an_outage_is_not_an_answer(self, engine, monkeypatch):
         def down(**_):
             raise RuntimeError("provider is down")
 
         monkeypatch.setattr("app.core.ai.router.litellm_completion", down)
-        assert self._ask(engine, "q", session="s1")["cached"] is False
-        assert self._ask(engine, "q", session="s2")["cached"] is False
+        for _ in range(2):
+            with pytest.raises(AIUnavailableError):
+                self._ask(engine, "q", session="s1")
+        assert SessionMemory().get_history("s1") == []
 
 
 def _register(client):

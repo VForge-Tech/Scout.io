@@ -1,11 +1,16 @@
 """Shared Redis connection pool for the application."""
 
+import logging
+import time
+from collections.abc import Callable
+
 import redis
 from typing import Optional
 
 from app.core.config import get_settings
 
 settings = get_settings()
+logger = logging.getLogger(__name__)
 
 
 class RedisPool:
@@ -55,3 +60,22 @@ def get_redis_client() -> redis.Redis:
 def get_redis_pool() -> redis.ConnectionPool:
     """Get the shared Redis connection pool."""
     return RedisPool.get_pool()
+
+
+# After a failure Redis is left alone for a moment, so that a request with ten
+# optional lookups does not wait ten times for the same unreachable server.
+PAUSE_SECONDS = 5.0
+_paused_until = 0.0
+
+
+def with_redis[T](action: Callable[[redis.Redis], T], default: T, client: redis.Redis | None = None) -> T:
+    """Run an action the caller can do without. Not for limits that must hold."""
+    global _paused_until
+    if not settings.redis_url or time.monotonic() < _paused_until:
+        return default
+    try:
+        return action(client or get_redis_client())
+    except redis.RedisError as exc:
+        _paused_until = time.monotonic() + PAUSE_SECONDS
+        logger.warning("Going on without Redis: %s", type(exc).__name__)
+        return default

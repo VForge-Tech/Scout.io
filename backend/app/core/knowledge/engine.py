@@ -44,6 +44,11 @@ class KnowledgeEngine:
             self.store = QdrantStore(embedding_service=embedding_service)
         self.reranker = reranker_client or RerankerClient()
 
+    @property
+    def degraded(self) -> bool:
+        """Whether the last search had to make do with matching words."""
+        return self.store.degraded
+
     def replace_source(
         self,
         source_id: str | UUID,

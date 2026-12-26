@@ -7,7 +7,7 @@ from fastapi.responses import JSONResponse
 
 from app.api.pagination import NEXT_CURSOR
 from app.api.router import api_router
-from app.core.ai.budget import AIBudgetError
+from app.core.ai.errors import AIError
 from app.core.config import get_settings
 from app.core.middleware import (
     CrossOriginMiddleware,
@@ -91,10 +91,10 @@ app.add_middleware(
 app.include_router(api_router)
 
 
-@app.exception_handler(AIBudgetError)
-async def budget_used_up(_request: Request, exc: AIBudgetError):
+@app.exception_handler(AIError)
+async def no_answer(_request: Request, exc: AIError):
     return JSONResponse(
-        {"detail": str(exc), "code": "ai_budget"},
+        {"detail": str(exc), "code": exc.code},
         status_code=503,
         headers={"Retry-After": str(exc.retry_after)},
     )

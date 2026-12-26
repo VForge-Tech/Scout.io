@@ -26,9 +26,11 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
+from app.core.knowledge.embeddings import QUERY_VECTORS
 from app.core.knowledge.qdrant_store import QdrantStore
 from app.core.knowledge.documents import upload_root
 from app.core.knowledge.pgvector_store import PGVectorStore
+from app.core.memory.keys import delete_prefix
 from app.core.memory.knowledge_memory import KnowledgeMemory
 from app.core.memory.optimization_memory import OptimizationMemory
 from app.core.memory.org_memory import OrganizationalMemory
@@ -266,7 +268,9 @@ class OffboardingService:
         counts = {}
         counts["session_history"] = SessionMemory().purge_org(session_ids)
         counts["org_config_policies"] = OrganizationalMemory().purge_org(str(org_id))
-        counts["knowledge_cache"] = KnowledgeMemory().purge_org(str(org_id))
+        memory = KnowledgeMemory()
+        counts["knowledge_cache"] = memory.purge_org(str(org_id))
+        delete_prefix(memory.client, f"{QUERY_VECTORS}:{org_id}:")
         counts["opt_cache"] = OptimizationMemory().invalidate_org_cache(str(org_id))
         return counts
 

@@ -1,7 +1,7 @@
 import json
 
 from app.core.config import get_settings
-from app.core.redis_pool import get_redis_client
+from app.core.redis_pool import get_redis_client, with_redis
 
 settings = get_settings()
 
@@ -34,7 +34,7 @@ class SessionMemory:
         if not self.client:
             return []
         key = f"session:{session_id}:history"
-        raw = self.client.lrange(key, -self.max_messages, -1)
+        raw = with_redis(lambda c: c.lrange(key, -self.max_messages, -1), [], self.client)
         messages = []
         for item in raw:
             try:
@@ -48,9 +48,13 @@ class SessionMemory:
             return
         key = f"session:{session_id}:history"
         message = {"role": role, "content": content}
-        self.client.rpush(key, json.dumps(message))
-        self.client.ltrim(key, -self.max_messages, -1)
-        self.client.expire(key, self.ttl)
+
+        def append(client):
+            client.rpush(key, json.dumps(message))
+            client.ltrim(key, -self.max_messages, -1)
+            client.expire(key, self.ttl)
+
+        with_redis(append, None, self.client)
 
     def build_context(
         self,

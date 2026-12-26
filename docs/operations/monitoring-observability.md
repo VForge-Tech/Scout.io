@@ -252,6 +252,30 @@ than 40 users. Each process still answers at most 40 requests at once (the defau
 thread pool), so model time limits it to roughly 40 divided by the seconds an
 answer takes.
 
+## Results: provider outage (2026-12-26)
+
+`backend/scripts/outage_drill.py`: one API process, PostgreSQL 16.2, a Redis
+stand-in, 60 visitors of one organization asking without pause for 15 s, three
+models in the chain. The provider is a local HTTP server. The timeout for one
+attempt was set to 3 s in both versions (it is 30 s by default). One run each,
+Windows 11, everything on one machine.
+
+| | Before (`cfa7fad`) | After |
+|---|---|---|
+| **First model hangs, second fails, third works** | | |
+| Answered | 60 | 162 |
+| Refused as busy | 0 | 229 |
+| Seconds per reply, median / max | 13.8 / 24.9 | 0.8 / 6.1 |
+| Another request (`/auth/me`), slowest | 12.4 s | 1.1 s |
+| Calls to the hanging model | 180 | 24 |
+| **All three models hang** | | |
+| What visitors got | 59 apologies as normal answers | 51 "unavailable", 277 "busy" |
+| Seconds per reply, median / max | 32.8 / 62.8 | 0.2 / 12.1 |
+| Another request, slowest | 30.5 s | 0.8 s |
+
+The low medians after the change include the quick refusals: 60 visitors are more
+than the 24 places one organization has in one process.
+
 ## First bottleneck and scaling recommendation
 
 This section describes the earlier run. It took the default pool to be well within

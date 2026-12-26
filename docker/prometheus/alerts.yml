@@ -64,6 +64,18 @@ groups:
 
   - name: scout-llm-fallback
     rules:
+      - alert: ModelOutOfUse
+        expr: sum by (model) (increase(scout_model_breaker_opened_total[10m])) > 2
+        for: 5m
+        labels:
+          severity: warning
+          team: platform
+        annotations:
+          summary: "Model {{ $labels.model }} keeps failing"
+          description: "It is being skipped. Check the provider's status, the key and whether the model was retired."
+          grafana_dashboard: "LLM Providers"
+          grafana_url: "http://grafana:3000/d/scout-llm"
+
       - alert: LLMFallbackRateHigh
         expr: |
           sum(rate(scout_llm_fallback_triggers_total[15m]))
