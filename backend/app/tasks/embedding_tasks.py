@@ -1,4 +1,5 @@
 import logging
+from datetime import datetime, timezone
 from uuid import UUID
 
 from celery import Celery
@@ -24,13 +25,16 @@ logger = logging.getLogger(__name__)
 
 @celery_app.task(bind=True, max_retries=3, default_retry_delay=60)
 def process_knowledge_source(self, source_id: str):
-    from app.db.session import SessionLocal
+    from app.db.session import SessionLocal, bind_organization, bind_platform
     from app.models import KnowledgeSource
     from app.core.knowledge.embeddings import EmbeddingService
     from app.core.knowledge.engine import KnowledgeEngine
+    from app.core.memory.knowledge_memory import KnowledgeMemory
+    from app.core.memory.optimization_memory import OptimizationMemory
     from app.core.knowledge.connectors import ConnectorRegistry, ConnectorConfig
 
     db = SessionLocal()
+    bind_platform(db)  # beat and broker messages carry no user
     try:
         source = db.query(KnowledgeSource).filter(
             KnowledgeSource.id == UUID(source_id)
@@ -39,37 +43,33 @@ def process_knowledge_source(self, source_id: str):
             logger.error("Knowledge source %s not found", source_id)
             return {"status": "error", "message": "Source not found"}
 
+        bind_organization(db, source.organization_id)
         source.sync_status = "processing"
         db.commit()
 
         chunks = _parse_and_chunk(source)
-        if not chunks:
-            source.sync_status = "completed"
-            source.last_sync_at = __import__("datetime").datetime.now()
-            db.commit()
-            return {"status": "completed", "chunks": 0}
 
         engine = KnowledgeEngine(
             embedding_service=EmbeddingService(),
         )
 
         metadata = {
-            "source_id": str(source.id),
-            "organization_id": str(source.organization_id),
             "chatbot_id": str(source.chatbot_id) if source.chatbot_id else "",
             "source_type": source.source_type,
             "uri": source.uri,
         }
 
-        enriched_chunks = [
-            (text, {**metadata, "chunk_index": i})
-            for i, (text, _) in enumerate(chunks)
-        ]
+        # An empty result clears what an earlier sync had indexed.
+        engine.replace_source(
+            source.id, source.organization_id, [body for body, _ in chunks], metadata
+        )
 
-        engine.index_chunks(enriched_chunks)
+        # Answers cached before this sync may quote the old content.
+        KnowledgeMemory().purge_org(str(source.organization_id))
+        OptimizationMemory().invalidate_org_cache(str(source.organization_id))
 
         source.sync_status = "completed"
-        source.last_sync_at = __import__("datetime").datetime.now()
+        source.last_sync_at = datetime.now(timezone.utc)
         db.commit()
 
         return {"status": "completed", "chunks": len(chunks)}
@@ -135,10 +135,11 @@ def _parse_and_chunk(source) -> list[tuple[str, dict]]:
 
 @celery_app.task
 def reindex_organization(organization_id: str):
-    from app.db.session import SessionLocal
+    from app.db.session import SessionLocal, bind_platform
     from app.models import KnowledgeSource
 
     db = SessionLocal()
+    bind_platform(db)  # beat and broker messages carry no user
     try:
         sources = db.query(KnowledgeSource).filter(
             KnowledgeSource.organization_id == UUID(organization_id)

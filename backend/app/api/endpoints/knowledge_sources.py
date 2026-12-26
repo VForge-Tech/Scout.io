@@ -1,3 +1,4 @@
+import logging
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -6,12 +7,17 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_user, get_db_with_org
 from app.core.billing.limits import assert_knowledge_source_limit
 from app.core.config import get_settings
+from app.core.knowledge.engine import KnowledgeEngine
+from app.core.memory.knowledge_memory import KnowledgeMemory
+from app.core.memory.optimization_memory import OptimizationMemory
 from app.models import Chatbot, KnowledgeSource, User
 from app.schemas.knowledge_source import (
     KnowledgeSourceCreate,
     KnowledgeSourceRead,
     KnowledgeSourceUpdate,
 )
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["knowledge-sources"])
 
@@ -158,6 +164,18 @@ def delete_knowledge_source(
 ):
     _get_chatbot(db, chatbot_id, user)
     source = _get_source(db, source_id, user.organization_id)
+    # Vectors first: if the store is down the source stays and can be deleted
+    # again, instead of leaving answers from a source nobody can see.
+    try:
+        KnowledgeEngine().delete_source_data(str(source.id))
+    except Exception as exc:
+        logger.exception("Could not delete the vectors of source %s", source_id)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="The search index is unavailable. Try again shortly.",
+        ) from exc
+    KnowledgeMemory().purge_org(str(user.organization_id))
+    OptimizationMemory().invalidate_org_cache(str(user.organization_id))
     db.delete(source)
     db.commit()
     return None

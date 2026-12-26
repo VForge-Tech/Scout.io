@@ -13,7 +13,7 @@
 # never indexes anything.
 #
 # Overridable via a docker/.env next to this file (or shell env vars), e.g.:
-#   POSTGRES_USER / POSTGRES_PASSWORD / POSTGRES_DB / JWT_SECRET / MOCK_LLM
+#   POSTGRES_USER / POSTGRES_PASSWORD / POSTGRES_DB / APP_DB_PASSWORD / JWT_SECRET / MOCK_LLM
 
 services:
   postgres:
@@ -52,12 +52,14 @@ services:
       dockerfile: backend/Dockerfile
     profiles: ["quick-start"]
     command: >
-      sh -c "alembic upgrade head &&
-             uvicorn app.main:app --host 0.0.0.0 --port 8000"
+      sh -c "python scripts/migrate.py &&
+             exec uvicorn app.main:app --host 0.0.0.0 --port 8000"
     environment:
       DEPLOYMENT_ENV: development
       DEPLOYMENT_PROFILE: quick-start
-      DATABASE_URL: postgresql://${POSTGRES_USER:-scout}:${POSTGRES_PASSWORD:-changeme}@postgres:5432/${POSTGRES_DB:-scout}
+      # The application role is limited by row-level security; the owner only migrates.
+      DATABASE_URL: postgresql://scout_app:${APP_DB_PASSWORD:-app-changeme}@postgres:5432/${POSTGRES_DB:-scout}
+      MIGRATION_DATABASE_URL: postgresql://${POSTGRES_USER:-scout}:${POSTGRES_PASSWORD:-changeme}@postgres:5432/${POSTGRES_DB:-scout}
       REDIS_URL: redis://redis:6379/0
       CELERY_BROKER_URL: redis://redis:6379/1
       CELERY_RESULT_BACKEND: redis://redis:6379/2
@@ -89,7 +91,7 @@ services:
     environment:
       DEPLOYMENT_ENV: development
       DEPLOYMENT_PROFILE: quick-start
-      DATABASE_URL: postgresql://${POSTGRES_USER:-scout}:${POSTGRES_PASSWORD:-changeme}@postgres:5432/${POSTGRES_DB:-scout}
+      DATABASE_URL: postgresql://scout_app:${APP_DB_PASSWORD:-app-changeme}@postgres:5432/${POSTGRES_DB:-scout}
       REDIS_URL: redis://redis:6379/0
       CELERY_BROKER_URL: redis://redis:6379/1
       CELERY_RESULT_BACKEND: redis://redis:6379/2

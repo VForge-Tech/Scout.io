@@ -1,6 +1,5 @@
-import hashlib
-
 from app.core.config import get_settings
+from app.core.memory.keys import cache_key, count_prefix, delete_prefix
 from app.core.redis_pool import get_redis_client
 
 settings = get_settings()
@@ -16,15 +15,12 @@ class OptimizationMemory:
         self.client = redis_client or get_redis_client()
         self.ttl = settings.redis_optimization_cache_ttl
 
-    def _make_key(self, query: str, org_id: str) -> str:
-        raw = f"{query}:{org_id}".lower().strip()
-        return f"opt_cache:{hashlib.md5(raw.encode()).hexdigest()}"
-
-    def get_cached_response(self, query: str, org_id: str) -> str | None:
+    def get_cached_response(
+        self, query: str, org_id: str, chatbot_id: str | None = None, variant: str = ""
+    ) -> str | None:
         if not self.client:
             return None
-        key = self._make_key(query, org_id)
-        raw = self.client.get(key)
+        raw = self.client.get(cache_key("opt_cache", org_id, chatbot_id, variant, query))
         if raw:
             try:
                 return raw.decode()
@@ -32,29 +28,22 @@ class OptimizationMemory:
                 return None
         return None
 
-    def cache_response(self, query: str, org_id: str, response: str):
+    def cache_response(
+        self,
+        query: str,
+        org_id: str,
+        response: str,
+        chatbot_id: str | None = None,
+        variant: str = "",
+    ):
         if not self.client:
             return
-        key = self._make_key(query, org_id)
+        key = cache_key("opt_cache", org_id, chatbot_id, variant, query)
         self.client.setex(key, self.ttl, response)
 
-    def invalidate_org_cache(self, org_id: str):
-        """Drop optimization-response cache entries for an organization.
+    def invalidate_org_cache(self, org_id: str) -> int:
+        """Drop every cached answer of the organization."""
+        return delete_prefix(self.client, f"opt_cache:{org_id}:")
 
-        Keys are md5-hashed (`opt_cache:<md5(query:org)>`) so they cannot be
-        matched by prefix. Each cached value embeds no org marker either, so the
-        only correct purge is to scan and compare the key's md5 against the
-        org-scoped key derivation -- which requires re-deriving every key from
-        an unknown query. Instead we evict the whole `opt_cache:*` namespace:
-        it is a short-TTL, recomputable cache, so eviction is safe (only a
-        transient warm-up cost for the remaining orgs)."""
-        if not self.client:
-            return
-        cursor = 0
-        pattern = "opt_cache:*"
-        while True:
-            cursor, keys = self.client.scan(cursor, match=pattern, count=100)
-            if keys:
-                self.client.delete(*keys)
-            if cursor == 0:
-                break
+    def count_org(self, org_id: str) -> int:
+        return count_prefix(self.client, f"opt_cache:{org_id}:")

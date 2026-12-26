@@ -132,7 +132,7 @@ echo "[$(date -u +%FT%TZ)] qdrant collection restored from ${SNAP_FILE}"
 # not). In production this runs any migrations newer than the backup's schema.
 if docker compose "${COMPOSE_ARGS[@]}" -p "$PROJECT" config --services 2>/dev/null | grep -qx backend; then
   echo "[$(date -u +%FT%TZ)] running alembic migrations"
-  docker compose "${COMPOSE_ARGS[@]}" -p "$PROJECT" run --rm --no-deps backend alembic upgrade head
+  docker compose "${COMPOSE_ARGS[@]}" -p "$PROJECT" run --rm --no-deps backend python scripts/migrate.py
 else
   echo "[$(date -u +%FT%TZ)] no backend service in compose; skipping alembic"
 fi

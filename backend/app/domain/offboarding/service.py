@@ -16,7 +16,6 @@ Retention decision (documented in docs/operations/security-and-compliance.md):
 
 from __future__ import annotations
 
-import json
 import logging
 import os
 import shutil
@@ -77,7 +76,9 @@ class OffboardingService:
         self.db = db
         settings = get_settings()
         self.qdrant = qdrant_store or QdrantStore()
-        self.pgvector = pgvector_store if settings.pgvector_enabled else None
+        self.pgvector = (
+            (pgvector_store or PGVectorStore()) if settings.pgvector_enabled else None
+        )
 
     # -- confirmation token --------------------------------------------------
 
@@ -259,8 +260,8 @@ class OffboardingService:
         return {
             "session_history": len(session_ids),
             "org_config_policies": 2,
-            "knowledge_cache": self._count_knowledge_cache(str(org_id)),
-            "opt_cache": self._count_opt_cache(),
+            "knowledge_cache": KnowledgeMemory().count_org(str(org_id)),
+            "opt_cache": OptimizationMemory().count_org(str(org_id)),
         }
 
     def _purge_redis(self, org_id: UUID, session_ids: list[str]) -> dict:
@@ -268,51 +269,8 @@ class OffboardingService:
         counts["session_history"] = SessionMemory().purge_org(session_ids)
         counts["org_config_policies"] = OrganizationalMemory().purge_org(str(org_id))
         counts["knowledge_cache"] = KnowledgeMemory().purge_org(str(org_id))
-        opt = OptimizationMemory()
-        opt_before = self._count_opt_cache()
-        opt.invalidate_org_cache(str(org_id))
-        opt_after = self._count_opt_cache()
-        counts["opt_cache"] = max(opt_before - opt_after, 0)
+        counts["opt_cache"] = OptimizationMemory().invalidate_org_cache(str(org_id))
         return counts
-
-    def _count_knowledge_cache(self, org_id: str) -> int:
-        # Best-effort: count cache keys referencing the org by inspecting payloads.
-        mem = KnowledgeMemory()
-        if not mem.client:
-            return 0
-        count = 0
-        cursor = 0
-        while True:
-            cursor, keys = mem.client.scan(cursor=cursor, match="knowledge_cache:*", count=200)
-            for key in keys:
-                raw = mem.client.get(key)
-                if raw:
-                    try:
-                        chunks = json.loads(raw)
-                    except (json.JSONDecodeError, TypeError):
-                        chunks = []
-                    if any(
-                        str(c.get("metadata", {}).get("organization_id", "")).lower()
-                        == org_id.lower()
-                        for c in chunks
-                    ):
-                        count += 1
-            if cursor == 0:
-                break
-        return count
-
-    def _count_opt_cache(self) -> int:
-        mem = OptimizationMemory()
-        if not mem.client:
-            return 0
-        count = 0
-        cursor = 0
-        while True:
-            cursor, keys = mem.client.scan(cursor=cursor, match="opt_cache:*", count=200)
-            count += len(keys)
-            if cursor == 0:
-                break
-        return count
 
     # -- uploads ----------------------------------------------------------------
 

@@ -7,6 +7,7 @@ import bcrypt
 import fakeredis
 import pytest
 from fastapi.testclient import TestClient
+from qdrant_client import QdrantClient
 from sqlalchemy import create_engine, event
 from sqlalchemy.orm import sessionmaker
 
@@ -37,12 +38,9 @@ os.environ.update(
     }
 )
 
-from app.api.deps import get_db, get_db_admin, get_db_with_org, get_db_for_admin, get_current_user
-from app.core.config import get_settings
 from app.db.base import Base
 from app.db.session import engine as app_engine
 from app.main import app
-from app.models import User
 
 engine = create_engine(
     TEST_DATABASE_URL, connect_args={"check_same_thread": False}
@@ -50,44 +48,12 @@ engine = create_engine(
 
 
 @event.listens_for(engine, "connect")
+@event.listens_for(app_engine, "connect")
 def _no_fsync(dbapi_connection, _record):
     dbapi_connection.execute("PRAGMA synchronous=OFF")
 
 
 TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
-
-
-def override_get_db() -> Generator:
-    db = TestingSessionLocal()
-    try:
-        yield db
-    finally:
-        db.close()
-
-
-def override_get_db_with_org() -> Generator:
-    """Override for get_db_with_org - SQLite doesn't support RLS, so just yield db."""
-    db = TestingSessionLocal()
-    try:
-        yield db
-    finally:
-        db.close()
-
-
-def override_get_db_admin() -> Generator:
-    """Override for get_db_admin - SQLite doesn't support RLS, so just yield db."""
-    db = TestingSessionLocal()
-    try:
-        yield db
-    finally:
-        db.close()
-
-
-def override_get_current_user() -> User:
-    """Override for get_current_user - return a test user for authenticated endpoints."""
-    # This is a minimal mock - tests that need a real user should create one in the test
-    # and use the client fixture with manually set headers
-    raise pytest.skip("Test requires manual auth setup")
 
 
 def pytest_unconfigure(config):
@@ -128,6 +94,14 @@ def fake_redis(monkeypatch) -> fakeredis.FakeRedis:
     return client
 
 
+@pytest.fixture(autouse=True)
+def memory_qdrant(monkeypatch) -> QdrantClient:
+    """An empty in-memory Qdrant for each test, so none waits for a refused connection."""
+    client = QdrantClient(":memory:")
+    monkeypatch.setattr("app.core.knowledge.qdrant_store.QdrantClient", lambda **_: client)
+    return client
+
+
 @pytest.fixture
 def db():
     db = TestingSessionLocal()
@@ -139,12 +113,7 @@ def db():
 
 @pytest.fixture
 def client() -> Generator:
-    # Override database dependencies to use test DB
-    app.dependency_overrides[get_db] = override_get_db
-    app.dependency_overrides[get_db_with_org] = override_get_db_with_org
-    app.dependency_overrides[get_db_admin] = override_get_db_admin
-    app.dependency_overrides[get_db_for_admin] = override_get_db_admin
-    
+    """The app with its real session handling; DATABASE_URL is the test database."""
     with TestClient(app) as c:
         yield c
     app.dependency_overrides.clear()

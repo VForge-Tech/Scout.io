@@ -8,6 +8,7 @@ from app.api.deps import get_current_user, get_db, get_db_with_org
 from app.core.billing import razorpay_client
 from app.core.billing.limits import billing_enabled, usage_summary
 from app.core.billing.plans import PLANS, PlanTier, get_plan
+from app.db.session import bind_platform
 from app.models import Organization, User
 from app.schemas.billing import (
     CancelSubscriptionRequest,
@@ -362,6 +363,7 @@ async def razorpay_webhook(request: Request, db: Session = Depends(get_db)):
             detail="Invalid JSON payload",
         )
 
+    bind_platform(db)  # signature checked; the event names the organization
     event_type = event.get("event", "")
     entity = (event.get("payload") or {}).get("subscription") or {}
     subscription_data = entity.get("entity") or {}

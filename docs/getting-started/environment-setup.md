@@ -52,7 +52,11 @@ under the field `value`.
 
 Required secrets per environment:
 
-- `database_url`, `redis_url`, `qdrant_url`, `qdrant_api_key` (optional)
+- `database_url`: the application role, which must not be a superuser or have
+  `BYPASSRLS` (production refuses to start with one)
+- `migration_database_url`: the owner role, for `scripts/migrate.py`, which also
+  creates the application role named in `database_url`
+- `redis_url`, `qdrant_url`, `qdrant_api_key` (optional)
 - `jwt_secret` (min 32 chars; generate with `openssl rand -base64 32`)
 - `celery_broker_url`, `celery_result_backend`
 

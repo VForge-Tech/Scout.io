@@ -1,27 +1,18 @@
-"""Tests for Row-Level Security (RLS) enforcement and org isolation.
+"""Isolation between organizations as the API enforces it.
 
-Note: Full RLS tests require PostgreSQL. These tests verify:
-1. Application-level org isolation still works (existing behavior)
-2. RLS tests are skipped on SQLite
-3. Platform admin bypass logic works at application level
+The database side (row-level security) is tested in tests/postgres/.
 """
 
 import uuid
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.core.security import create_access_token, hash_password
 from app.db.session import get_db_for_admin
 from app.main import app
-from app.models import Chatbot, Message, Organization, Policy, User
-
-
-# Skip all RLS tests on SQLite since it doesn't support RLS
-def is_postgresql(db: Session) -> bool:
-    return db.bind.dialect.name == "postgresql"
+from app.models import Chatbot, Organization, Policy, User
 
 
 @pytest.fixture
@@ -238,155 +229,6 @@ def test_app_level_regular_admin_cannot_access_platform_admin_endpoints(two_orgs
     # Should not be able to access admin endpoints requiring platform_admin
     response = client.get("/api/v1/admin/organizations")
     assert response.status_code == 403  # Forbidden - not platform_admin
-
-
-# =============================================================================
-# RLS-specific tests (only run on PostgreSQL)
-# =============================================================================
-
-def test_rls_org_a_cannot_read_org_b_users_directly(two_orgs, db: Session):
-    """Direct DB query with Org A context cannot see Org B users (PostgreSQL only)."""
-    if not is_postgresql(db):
-        pytest.skip("Requires PostgreSQL")
-
-    # Set org context to Org A
-    db.execute(text("SET LOCAL app.current_org_id = :oid"), {"oid": str(two_orgs["org_a"].id)})
-
-    # Query should only return Org A users
-    users = db.query(User).all()
-    assert len(users) == 1
-    assert users[0].email == "usera@orga.com"
-
-
-def test_rls_messages_isolated_by_session(two_orgs, db: Session):
-    """Messages are isolated via session organization (PostgreSQL only)."""
-    if not is_postgresql(db):
-        pytest.skip("Requires PostgreSQL")
-
-    from app.models import ChatSession
-
-    session_a = ChatSession(
-        id=uuid.uuid4(),
-        organization_id=two_orgs["org_a"].id,
-        chatbot_id=two_orgs["chatbot_a"].id,
-    )
-    session_b = ChatSession(
-        id=uuid.uuid4(),
-        organization_id=two_orgs["org_b"].id,
-        chatbot_id=two_orgs["chatbot_b"].id,
-    )
-    db.add_all([session_a, session_b])
-    db.commit()
-
-    msg_a = Message(
-        id=uuid.uuid4(),
-        session_id=session_a.id,
-        role="user",
-        content="Message from Org A",
-    )
-    msg_b = Message(
-        id=uuid.uuid4(),
-        session_id=session_b.id,
-        role="user",
-        content="Message from Org B",
-    )
-    db.add_all([msg_a, msg_b])
-    db.commit()
-
-    # Set org context to Org A
-    db.execute(text("SET LOCAL app.current_org_id = :oid"), {"oid": str(two_orgs["org_a"].id)})
-
-    # Should only see messages from Org A's sessions
-    messages = db.query(Message).all()
-    assert len(messages) == 1
-    assert messages[0].content == "Message from Org A"
-
-    # Set org context to Org B
-    db.execute(text("SET LOCAL app.current_org_id = :oid"), {"oid": str(two_orgs["org_b"].id)})
-
-    messages = db.query(Message).all()
-    assert len(messages) == 1
-    assert messages[0].content == "Message from Org B"
-
-
-def test_rls_platform_admin_can_query_all_users(two_orgs, db: Session):
-    """Platform admin bypass can query all users when using admin DB session (PostgreSQL only)."""
-    if not is_postgresql(db):
-        pytest.skip("Requires PostgreSQL")
-
-    for admin_db in get_db_for_admin():
-        users = admin_db.query(User).all()
-        assert len(users) >= 2
-        emails = {u.email for u in users}
-        assert "usera@orga.com" in emails
-        assert "userb@orgb.com" in emails
-        break
-
-
-def test_rls_platform_admin_can_query_all_chatbots(two_orgs, db: Session):
-    """Platform admin bypass can query all chatbots when using admin DB session (PostgreSQL only)."""
-    if not is_postgresql(db):
-        pytest.skip("Requires PostgreSQL")
-
-    for admin_db in get_db_for_admin():
-        chatbots = admin_db.query(Chatbot).all()
-        assert len(chatbots) >= 2
-        names = {c.name for c in chatbots}
-        assert "Chatbot A" in names
-        assert "Chatbot B" in names
-        break
-
-
-def test_rls_without_org_context_returns_empty(two_orgs, db: Session):
-    """Query without setting org context should return empty (RLS default deny, PostgreSQL only)."""
-    if not is_postgresql(db):
-        pytest.skip("Requires PostgreSQL")
-
-    # Don't set org context
-    users = db.query(User).all()
-    assert len(users) == 0
-
-
-def test_rls_cross_org_insert_blocked(two_orgs, db: Session):
-    """Insert with wrong org_id should be blocked by RLS WITH CHECK (PostgreSQL only)."""
-    if not is_postgresql(db):
-        pytest.skip("Requires PostgreSQL")
-
-    db.execute(text("SET LOCAL app.current_org_id = :oid"), {"oid": str(two_orgs["org_a"].id)})
-
-    fake_chatbot = Chatbot(
-        id=uuid.uuid4(),
-        organization_id=two_orgs["org_b"].id,
-        name="Malicious Chatbot",
-        behaviour="balanced",
-    )
-    db.add(fake_chatbot)
-
-    with pytest.raises(Exception):
-        db.commit()
-    db.rollback()
-
-
-def test_rls_cross_org_update_blocked(two_orgs, db: Session):
-    """Update on another org's row should be blocked by RLS (PostgreSQL only)."""
-    if not is_postgresql(db):
-        pytest.skip("Requires PostgreSQL")
-
-    db.execute(text("SET LOCAL app.current_org_id = :oid"), {"oid": str(two_orgs["org_a"].id)})
-
-    result = db.query(Chatbot).filter(Chatbot.id == two_orgs["chatbot_b"].id).first()
-    assert result is None
-
-
-def test_rls_cross_org_delete_blocked(two_orgs, db: Session):
-    """Delete on another org's row should be blocked by RLS (PostgreSQL only)."""
-    if not is_postgresql(db):
-        pytest.skip("Requires PostgreSQL")
-
-    db.execute(text("SET LOCAL app.current_org_id = :oid"), {"oid": str(two_orgs["org_a"].id)})
-
-    result = db.query(Chatbot).filter(Chatbot.id == two_orgs["chatbot_b"].id).delete()
-    assert result == 0
 
 
 # =============================================================================

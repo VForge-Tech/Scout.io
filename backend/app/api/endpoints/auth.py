@@ -12,6 +12,7 @@ from app.core.security import (
     hash_password,
     verify_password,
 )
+from app.db.session import bind_platform
 from app.models import Organization, User
 from app.schemas.auth import (
     LoginRequest,
@@ -97,6 +98,7 @@ def get_me(user: User = Depends(get_current_user)):
 
 @router.post("/login")
 def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)):
+    bind_platform(db)  # the organization is not known until the account is found
     user = db.query(User).filter(User.email == payload.email).first()
     if not user or not verify_password(payload.password, user.hashed_password):
         raise HTTPException(
@@ -138,6 +140,7 @@ def refresh(payload: RefreshRequest, db: Session = Depends(get_db)):
             detail="Invalid or expired refresh token",
         )
 
+    bind_platform(db)
     user = db.query(User).filter(User.id == UUID(token_data["sub"])).first()
     if not user or not user.is_active:
         raise HTTPException(
@@ -163,6 +166,7 @@ def logout(payload: RefreshRequest, request: Request, db: Session = Depends(get_
     token_data = decode_token(payload.refresh_token)
     if token_data and token_data.get("sub"):
         from app.models import User as UserModel
+        bind_platform(db)
         user = db.query(UserModel).filter(UserModel.id == UUID(token_data["sub"])).first()
         if user:
             create_audit_log(

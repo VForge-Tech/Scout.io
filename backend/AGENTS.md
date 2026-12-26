@@ -13,6 +13,10 @@ The context is stored on the session and re-applied at the start of every
 transaction, so it survives `commit()`. Filters on `organization_id` stay in the
 queries as well; the database policy is the second line, not the only one.
 
+`python scripts/migrate.py` is the release step: migrations, vector table and the
+application role's grants. A new tenant table needs both policies and `FORCE`;
+`tests/postgres/test_tenancy.py` fails without them.
+
 ## Intentionally unauthenticated routes
 
 `/health`, `/health/ready`, `/metrics` (must not be exposed publicly),

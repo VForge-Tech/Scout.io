@@ -603,40 +603,38 @@ No organization should have access to:
 
 ## Database-Level Row-Level Security (RLS)
 
-Scout.io implements defense-in-depth organization isolation at the database layer using PostgreSQL Row-Level Security (RLS). This provides an additional security layer beyond application-level query filtering.
+PostgreSQL row-level security (RLS) refuses rows of other organizations even when a query forgets its `WHERE organization_id = ...`. The reasoning is in [decision 0003](../decisions/0003-row-level-security.md); the tests are in `backend/tests/postgres/`.
 
-### RLS Implementation
+### Policies
 
-**Enabled Tables**: All 12 organization-scoped tables have RLS enabled:
-- `users`, `chatbots`, `policies`, `knowledge_sources`, `sessions`
-- `messages` (via session join), `api_keys`, `audit_logs`
-- `analytics_events`, `daily_analytics`, `llm_usage`, `webhooks`
+Every table with an organization has forced RLS: `organizations`, `users`, `chatbots`, `policies`, `knowledge_sources`, `sessions`, `messages` (through its session), `api_keys`, `audit_logs`, `analytics_events`, `daily_analytics`, `llm_usage`, `webhooks`, `usage_billing_records`, and `knowledge_vectors` when pgvector is the store.
 
-**Standard Isolation Policy**: Each table has an `org_isolation_policy` restricting all operations (SELECT, INSERT, UPDATE, DELETE) to rows where:
+`org_isolation_policy` limits every operation to:
 ```sql
-organization_id = current_setting('app.current_org_id')::uuid
+organization_id = NULLIF(current_setting('app.current_org_id', true), '')::uuid
 ```
 
-**Messages Table**: Special policy joining through `sessions` table since messages don't have direct `organization_id`.
-
-**Platform Admin Bypass**: A separate `platform_admin_bypass` policy allows cross-org access when:
+`platform_admin_bypass` allows work across organizations when:
 ```sql
 current_setting('app.is_platform_admin', true) = 'true'
 ```
-This is narrowly scoped to admin endpoints only, not a global superuser bypass.
+It is used by platform admin endpoints, scheduled jobs, and the lookups that happen before the organization is known (login by email, starting a widget session, billing webhooks).
 
-### Request Lifecycle Integration
+### Two database roles
 
-1. **Authentication**: JWT access tokens include `org_id` claim (set at login/refresh)
-2. **Dependency Injection**: FastAPI dependency `get_db_with_org` extracts `org_id` from authenticated user
-3. **Session Variable**: At start of each request, `SET LOCAL app.current_org_id = :org_id` runs on the DB connection
-4. **Automatic Enforcement**: All subsequent queries on that connection automatically filtered by RLS
-5. **Admin Endpoints**: Use `get_db_admin` which sets `SET LOCAL app.is_platform_admin = 'true'` for cross-org queries
+RLS does not apply to superusers or roles with `BYPASSRLS`. `DATABASE_URL` therefore names an application role that owns nothing, and `MIGRATION_DATABASE_URL` names the owner, used only by `backend/scripts/migrate.py`. That script also creates the application role and its grants. In production the application refuses to start with a role that bypasses RLS; elsewhere it logs a warning.
+
+### Request lifecycle
+
+1. The access token carries a signed `org_id` claim.
+2. `get_current_user` binds the request's session to that organization.
+3. `app/db/session.py` sends the setting at the start of every transaction, so it also holds after a commit and never reaches the next request through the pool.
+4. Platform admin endpoints use a separate session from `get_db_admin`.
 
 ### Security Guarantees
 
-- **Defense in Depth**: Even if application-level WHERE clauses are accidentally omitted, RLS blocks cross-org access
-- **Default Deny**: Without `app.current_org_id` set, queries return zero rows (RLS default deny)
+- **Default Deny**: Without a context, queries return no rows
+- **Limit**: It does not stop someone who can already run arbitrary SQL as the application, because that role can set the variables itself
 - **Write Protection**: `WITH CHECK` prevents INSERT/UPDATE/DELETE with wrong `organization_id`
 - **Audit Trail**: All cross-org access requires explicit platform_admin role and admin DB session
 

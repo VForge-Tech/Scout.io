@@ -1130,9 +1130,13 @@ Write all required secrets to Vault:
 # Login with a token that has write access
 vault login <admin-token>
 
-# Database URL
+# Database URL: the application role. migrate.py creates it if it is missing.
 vault kv put secret/scout-io/production/database_url \
-  value="postgresql://user:password@host:5432/dbname"
+  value="postgresql://scout_app:password@host:5432/dbname"
+
+# Owner role, used only by migrate.py
+vault kv put secret/scout-io/production/migration_database_url \
+  value="postgresql://owner:password@host:5432/dbname"
 
 # Redis URL
 vault kv put secret/scout-io/production/redis_url \
@@ -1446,10 +1450,6 @@ After offboarding:
 
 ## Scope notes / known gaps
 
-- `usage_billing_records` has **no RLS policy** (it was created in migration
-  0008 and was not added to the RLS table list in 0006). This pre-dates
-  offboarding; offboarding does not rely on RLS (platform-admin bypass), but
-  the gap is noted here for future RLS coverage.
 - Deletion is executed in a single transaction for Postgres; Redis/Qdrant/
   uploads are best-effort external stores and are reported in the completion
   report (`deleted.*`) rather than rolled back with the DB.

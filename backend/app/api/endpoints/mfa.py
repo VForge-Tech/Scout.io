@@ -20,6 +20,7 @@ from app.core.security import (
     verify_recovery_code,
     verify_totp,
 )
+from app.db.session import bind_platform
 from app.models import User
 from app.schemas.auth import (
     MfaDisableRequest,
@@ -215,6 +216,7 @@ def verify_login(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or expired MFA token",
         )
+    bind_platform(db)  # the token names a user, not an organization
     user = db.query(User).filter(User.id == UUID(token_data["sub"])).first()
     if user is None or not user.is_active or not user.mfa_enabled:
         raise HTTPException(

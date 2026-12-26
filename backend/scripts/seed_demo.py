@@ -39,29 +39,18 @@ DEMO_KNOWLEDGE_TEXT = (
 )
 
 
-def _dialect(db) -> str:
-    return db.bind.dialect.name
-
-
-def _set_admin_context(db) -> None:
-    """Bypass RLS for bootstrap rows (Postgres only; SQLite has no RLS)."""
-    if _dialect(db) == "postgresql":
-        from sqlalchemy import text
-
-        db.execute(text("SET LOCAL app.is_platform_admin = 'true'"))
-
-
 def seed_demo(db, *, reset_password: bool = False, index: bool = True) -> dict:
     """Seed the demo tenant. ``password`` is set only when one was just stored."""
     from sqlalchemy import func
 
     from app.core.config import get_settings
     from app.core.security import hash_password
+    from app.db.session import bind_platform
     from app.models import Chatbot, KnowledgeSource, Organization, User
     from app.utils.audit import create_audit_log
 
     get_settings()
-    _set_admin_context(db)
+    bind_platform(db)
 
     org = db.query(Organization).filter(Organization.name == DEMO_ORG).first()
     user = db.query(User).filter(User.email == DEMO_EMAIL).first()

@@ -37,7 +37,10 @@ async def lifespan(app: FastAPI):
     from app.core.logging_config import setup_logging
     from app.core.metrics import start_sampler, stop_sampler
 
+    from app.db.session import check_database_role
+
     setup_logging()
+    check_database_role(_deployment_env)
     start_sampler()
     yield
     stop_sampler()

@@ -56,7 +56,13 @@ class SessionMemory:
         self,
         session_id: str,
         retrieved_context: str = "",
+        question: str | None = None,
     ) -> list[dict]:
+        """System prompt, retrieved context, earlier messages, then the question.
+
+        The question is passed in rather than read back from Redis, so the model
+        always gets it, with or without a cache.
+        """
         messages = [{"role": "system", "content": SYSTEM_PROMPT}]
 
         if retrieved_context:
@@ -67,6 +73,8 @@ class SessionMemory:
 
         history = self.get_history(session_id)
         messages.extend(history)
+        if question is not None:
+            messages.append({"role": "user", "content": question})
 
         return messages
 

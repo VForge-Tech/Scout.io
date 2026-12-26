@@ -27,7 +27,7 @@ def pipeline(mock_redis_client):
             data=[{"embedding": [0.1] * 384} for _ in range(3)]
         )
         mock_qdrant_client = MagicMock()
-        mock_qdrant_client.search.return_value = [
+        mock_qdrant_client.query_points.return_value.points = [
             MagicMock(
                 id=1,
                 score=0.95,
@@ -59,6 +59,7 @@ def test_pipeline_full_flow(pipeline, mock_redis_client):
 
 
 def test_pipeline_cached_response(pipeline, mock_redis_client):
+    mock_redis_client.lrange.return_value = []
     mock_redis_client.get.return_value = b"Cached reply"
     result = pipeline.run(
         query="test query",
@@ -109,6 +110,7 @@ def test_pipeline_run_stream_yields_tokens_and_done(pipeline, mock_redis_client)
 
 
 def test_pipeline_run_stream_cached(pipeline, mock_redis_client):
+    mock_redis_client.lrange.return_value = []
     mock_redis_client.get.return_value = b"Cached stream reply"
     events = list(
         pipeline.run_stream(

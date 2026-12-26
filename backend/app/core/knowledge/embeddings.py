@@ -7,6 +7,8 @@ from app.core.config import get_settings
 
 settings = get_settings()
 
+MAX_BATCH = 100  # the smallest per-request limit among supported providers
+
 
 class EmbeddingService:
     def __init__(self, model: str | None = None, dimensions: int | None = None):
@@ -28,28 +30,34 @@ class EmbeddingService:
             return []
         if settings.mock_llm:
             return [self._mock_embed(t) for t in texts]
-        response = litellm_embedding(
-            model=self.model,
-            input=texts,
-            dimensions=self.dimensions,
-        )
-        return [item["embedding"] for item in response.data]
+        vectors: list[list[float]] = []
+        for start in range(0, len(texts), MAX_BATCH):
+            response = litellm_embedding(
+                model=self.model,
+                input=texts[start : start + MAX_BATCH],
+                dimensions=self.dimensions,
+            )
+            vectors.extend(item["embedding"] for item in response.data)
+        return vectors
 
     def embed_query(self, query: str) -> list[float]:
         return self.embed_text(query)
 
     def _mock_embed(self, text: str) -> list[float]:
-        """Deterministic pseudo-embedding for MOCK_LLM load-test mode.
+        """Offline embedding for MOCK_LLM: hashed word counts, normalised.
 
-        A hash-derived unit vector of the configured dimension. Qdrant cosine
-        search still ranks (deterministically) without a real provider call.
+        Texts that share words are close, so retrieval is deterministic and
+        roughly lexical without a provider. It says nothing about the quality
+        of a real embedding model.
         """
         import hashlib
+        import re
 
-        digest = hashlib.sha256(text.encode("utf-8")).digest()
-        seed = int.from_bytes(digest[:8], "big")
-        values = [((seed >> i) & 0xFFFF) / 65535.0 * 2.0 - 1.0 for i in range(self.dimensions)]
-        norm = sum(v * v for v in values) ** 0.5 or 1.0
+        values = [0.0] * self.dimensions
+        for word in re.findall(r"\w+", text.lower()) or [""]:
+            digest = hashlib.sha256(word.encode("utf-8")).digest()
+            values[int.from_bytes(digest[:8], "big") % self.dimensions] += 1.0
+        norm = sum(v * v for v in values) ** 0.5
         return [v / norm for v in values]
 
 

@@ -11,7 +11,8 @@
 # missing from Vault.
 #
 # Secrets to provision in the staging Vault (see docs/operations/staging-deployment.md):
-#   secret/scout-io/staging/database_url
+#   secret/scout-io/staging/database_url             (application role)
+#   secret/scout-io/staging/migration_database_url   (owner role, migrations only)
 #   secret/scout-io/staging/redis_url
 #   secret/scout-io/staging/qdrant_url
 #   secret/scout-io/staging/qdrant_api_key
@@ -85,7 +86,8 @@ services:
       - VAULT_ADDR=http://vault:8200
       - VAULT_TOKEN=${STAGING_VAULT_TOKEN:-staging-root-token}
       # Env fallbacks used when a secret isn't in Vault (Vault not required in staging)
-      - DATABASE_URL=postgresql://${STAGING_POSTGRES_USER:-scout}:${STAGING_POSTGRES_PASSWORD:-staging-changeme}@postgres:5432/${STAGING_POSTGRES_DB:-scout_staging}
+      - DATABASE_URL=postgresql://scout_app:${STAGING_APP_DB_PASSWORD:-staging-app-changeme}@postgres:5432/${STAGING_POSTGRES_DB:-scout_staging}
+      - MIGRATION_DATABASE_URL=postgresql://${STAGING_POSTGRES_USER:-scout}:${STAGING_POSTGRES_PASSWORD:-staging-changeme}@postgres:5432/${STAGING_POSTGRES_DB:-scout_staging}
       - REDIS_URL=redis://redis:6379/0
       - QDRANT_URL=http://qdrant:6333
       - CELERY_BROKER_URL=redis://redis:6379/1
@@ -147,7 +149,7 @@ services:
       - DEPLOYMENT_ENV=staging
       - VAULT_ADDR=http://vault:8200
       - VAULT_TOKEN=${STAGING_VAULT_TOKEN:-staging-root-token}
-      - DATABASE_URL=postgresql://${STAGING_POSTGRES_USER:-scout}:${STAGING_POSTGRES_PASSWORD:-staging-changeme}@postgres:5432/${STAGING_POSTGRES_DB:-scout_staging}
+      - DATABASE_URL=postgresql://scout_app:${STAGING_APP_DB_PASSWORD:-staging-app-changeme}@postgres:5432/${STAGING_POSTGRES_DB:-scout_staging}
       - REDIS_URL=redis://redis:6379/0
       - QDRANT_URL=http://qdrant:6333
       - CELERY_BROKER_URL=redis://redis:6379/1
@@ -176,7 +178,7 @@ services:
       - DEPLOYMENT_ENV=staging
       - VAULT_ADDR=http://vault:8200
       - VAULT_TOKEN=${STAGING_VAULT_TOKEN:-staging-root-token}
-      - DATABASE_URL=postgresql://${STAGING_POSTGRES_USER:-scout}:${STAGING_POSTGRES_PASSWORD:-staging-changeme}@postgres:5432/${STAGING_POSTGRES_DB:-scout_staging}
+      - DATABASE_URL=postgresql://scout_app:${STAGING_APP_DB_PASSWORD:-staging-app-changeme}@postgres:5432/${STAGING_POSTGRES_DB:-scout_staging}
       - REDIS_URL=redis://redis:6379/0
       - QDRANT_URL=http://qdrant:6333
       - CELERY_BROKER_URL=redis://redis:6379/1
@@ -205,7 +207,7 @@ services:
       - DEPLOYMENT_ENV=staging
       - VAULT_ADDR=http://vault:8200
       - VAULT_TOKEN=${STAGING_VAULT_TOKEN:-staging-root-token}
-      - DATABASE_URL=postgresql://${STAGING_POSTGRES_USER:-scout}:${STAGING_POSTGRES_PASSWORD:-staging-changeme}@postgres:5432/${STAGING_POSTGRES_DB:-scout_staging}
+      - DATABASE_URL=postgresql://scout_app:${STAGING_APP_DB_PASSWORD:-staging-app-changeme}@postgres:5432/${STAGING_POSTGRES_DB:-scout_staging}
       - REDIS_URL=redis://redis:6379/0
       - QDRANT_URL=http://qdrant:6333
       - CELERY_BROKER_URL=redis://redis:6379/1
@@ -229,7 +231,7 @@ services:
       - DEPLOYMENT_ENV=staging
       - VAULT_ADDR=http://vault:8200
       - VAULT_TOKEN=${STAGING_VAULT_TOKEN:-staging-root-token}
-      - DATABASE_URL=postgresql://${STAGING_POSTGRES_USER:-scout}:${STAGING_POSTGRES_PASSWORD:-staging-changeme}@postgres:5432/${STAGING_POSTGRES_DB:-scout_staging}
+      - DATABASE_URL=postgresql://scout_app:${STAGING_APP_DB_PASSWORD:-staging-app-changeme}@postgres:5432/${STAGING_POSTGRES_DB:-scout_staging}
       - REDIS_URL=redis://redis:6379/0
       - QDRANT_URL=http://qdrant:6333
       - CELERY_BROKER_URL=redis://redis:6379/1

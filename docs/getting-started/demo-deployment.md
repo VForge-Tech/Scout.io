@@ -88,8 +88,13 @@ The backend needs the schema applied before serving:
 
 ```bash
 cd backend
-alembic upgrade head
+python scripts/migrate.py
 ```
+
+This also creates the vector table and the application role. On Neon and similar
+hosts the default role bypasses row-level security: put that role in
+`MIGRATION_DATABASE_URL`, and a new name such as `scout_app` with a new password
+in `DATABASE_URL`.
 
 (Or run `scripts/run_migrations.sh`.) Migrations are also applied by the
 restore script in disaster-recovery scenarios.

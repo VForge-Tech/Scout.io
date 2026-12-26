@@ -12,6 +12,8 @@ class Settings(BaseSettings):
 
     # These will be populated from Vault/env at runtime
     database_url: str = ""
+    # Owner role for migrations. When unset, database_url is used for both.
+    migration_database_url: str | None = None
     redis_url: str = ""
     qdrant_url: str = ""
     qdrant_api_key: str | None = None
@@ -106,6 +108,7 @@ class Settings(BaseSettings):
         # Populate secret fields from Vault/env
         secrets = {
             "database_url": secret_manager.get_database_url(),
+            "migration_database_url": secret_manager.get_secret("migration_database_url"),
             "redis_url": secret_manager.get_redis_url(),
             "qdrant_url": secret_manager.get_qdrant_url(),
             "qdrant_api_key": secret_manager.get_qdrant_api_key(),

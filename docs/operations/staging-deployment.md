@@ -112,7 +112,7 @@ docker compose -f docker-compose.staging.yml ps          # verify all healthy
 ### 7. Migrations
 
 ```bash
-docker compose -f docker-compose.staging.yml exec backend alembic upgrade head
+docker compose -f docker-compose.staging.yml exec backend python scripts/migrate.py
 ```
 
 ## Reset / seed staging data
@@ -129,7 +129,7 @@ docker compose -f docker-compose.staging.yml down -v --remove-orphans
 docker compose -f docker-compose.staging.yml up -d
 
 # Run migrations
-docker compose -f docker-compose.staging.yml exec backend alembic upgrade head
+docker compose -f docker-compose.staging.yml exec backend python scripts/migrate.py
 
 # Seed a baseline org + admin user (see scripts/seed_test_data.py)
 cd ..

@@ -296,11 +296,9 @@ def seed_demo_data(
     admin: User = Depends(require_platform_admin),
 ):
     """Seed the demo organization. The password is returned only when it is created."""
-    from app.db.session import SessionLocal
-    db = SessionLocal()
-    try:
+    from app.db.session import platform_session
+
+    with platform_session() as db:
         result = seed_demo(db)
-        return {"status": "seeded", "details": result}
-    finally:
-        db.close()
+    return {"status": "seeded", "details": result}
 
