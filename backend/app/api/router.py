@@ -7,6 +7,7 @@ from app.api.endpoints import (
     auth,
     billing,
     chatbots,
+    customers,
     developer,
     knowledge_sources,
     mfa,
@@ -33,6 +34,7 @@ api_router.include_router(knowledge_sources.router)
 api_router.include_router(analytics.router)
 api_router.include_router(analytics_v2.router)
 api_router.include_router(sessions.router)
+api_router.include_router(customers.router)
 api_router.include_router(widgets.router)
 api_router.include_router(webhooks.router)
 api_router.include_router(developer.router)
