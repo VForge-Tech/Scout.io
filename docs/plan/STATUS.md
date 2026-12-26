@@ -30,7 +30,7 @@ load, backup and restore.
 
 Phase 1 also ran a real server by hand; see its rows below.
 
-Not tested: the frontend and widget images, running the compose files, any real
+Not tested: running the compose files or the published images, any real
 model or embedding call, MySQL sources, the hosted API, backup and restore, the
 changed platform admin pages in a browser.
 
@@ -58,7 +58,7 @@ embedding model changed), and read "Two database roles" in the
 | 1.8 | Core answer path | done | Question reaches the model; two tenants' chunks coexist; pgvector search returns results | `08556af` | `tests/test_core_path.py` (in-memory Qdrant) and `tests/postgres/test_flows.py` (pgvector). Also: chatbot tier selects the model, caches keyed by chatbot and policies, outages not cached, streamed replies and usage saved. Model replies are canned; no real provider was called |
 | 1.9 | Broken endpoints: upload, organization update, readiness, Vault values, connector errors | done | One regression test each | `bbabb07` | Upload, ownership and parsing of PDF, DOCX and text (`test_outbound.py`); connector errors now mark the source failed; readiness (`test_health.py`); Vault values (`test_settings_sources.py`); organization update (`test_core_path.py`). The dashboard does not show the reason of a failure yet |
 | 1.10 | Hosted dashboard calls the API by absolute URL; widget message contract | doing | Tests on both; needs a live check after deployment | `08556af` | Dashboard: `frontend/tests/api-urls.test.ts`. Widget: `test_core_path.py` sends the widget's exact body. A live check after deployment remains |
-| 1.11 | Compose and image builds | doing | `docker compose build` passes | this commit | The backend image builds and starts on GitHub; compose files validate. Frontend and widget images not built, no stack started |
+| 1.11 | Compose and image builds | doing | `docker compose build` passes | this commit | The backend image builds and starts on GitHub; compose files validate. After merging, the Build Images workflow built and published all three images. No stack started |
 
 ## Phase 2: data path
 

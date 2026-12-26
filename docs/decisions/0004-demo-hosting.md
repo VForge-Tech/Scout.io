@@ -3,7 +3,9 @@
 **State.** Proposed. The owner chooses, because it involves accounts and money.
 
 **Found.** The published site points at `scout-backend-arfb.onrender.com`. Its
-`/health` gave no response within 110 seconds on 2026-12-26. `render.yaml` cannot
+`/health` gave no response within 110 seconds on 2026-12-26. The owner's Render
+workspace has no Scout.io service, so there is nothing to wake or redeploy: the
+backend has to be created. `render.yaml` cannot
 be deployed as written: Render has no free background workers
 ([docs](https://render.com/docs/free)), and it names two Gemini models that are
 shut down.
