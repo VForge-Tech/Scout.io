@@ -8,6 +8,8 @@ import type { CSSProperties } from 'react';
 
 export interface ChatWidgetProps {
   chatbotId: string;
+  /** Your own id of the visitor, to export or delete their chats later. */
+  customerId?: string;
   apiUrl?: string;
   wsUrl?: string;
   theme?: 'light' | 'dark' | Theme;
@@ -48,22 +50,13 @@ interface WidgetMessageResponse {
 
 const generateId = () => `${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
 
-const adjustColor = (color: string, amount: number): string => {
-  const hex = color.replace('#', '');
-  const num = parseInt(hex, 16);
-  const r = Math.max(0, Math.min(255, (num >> 16) + amount));
-  const g = Math.max(0, Math.min(255, ((num >> 8) & 0x00FF) + amount));
-  const b = Math.max(0, Math.min(255, (num & 0x0000FF) + amount));
-  return `#${((r << 16) | (g << 8) | b).toString(16).padStart(6, '0')}`;
-};
-
 const ChatWidgetInner: React.FC<ChatWidgetProps> = ({
   chatbotId,
+  customerId,
   apiUrl = 'http://localhost:8000',
   wsUrl,
   theme = 'light',
   position = 'bottom-right',
-  primaryColor,
   welcomeMessage = 'Hello! How can I help you today?',
   placeholder = 'Type a message...',
   showBranding = true,
@@ -90,27 +83,15 @@ const ChatWidgetInner: React.FC<ChatWidgetProps> = ({
   const widgetRef = useRef<HTMLDivElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
-  const effectiveTheme = primaryColor
-    ? {
-        ...themeObj,
-        colors: {
-          ...themeObj.colors,
-          primary: primaryColor,
-          primaryHover: adjustColor(primaryColor, -20),
-          userMessage: primaryColor,
-        },
-      }
-    : themeObj;
-
   const createSession = useCallback(async (): Promise<WidgetSession> => {
     const res = await post(`${apiUrl}/api/v1/widget/sessions`, {
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ chatbot_id: chatbotId }),
+      body: JSON.stringify({ chatbot_id: chatbotId, customer_id: customerId }),
     });
     const data: WidgetSession = await res.json();
     setSession(data);
     return data;
-  }, [apiUrl, chatbotId]);
+  }, [apiUrl, chatbotId, customerId]);
 
   const sendMessage = useCallback(async (content: string) => {
     const userMessage: Message = {
@@ -293,15 +274,15 @@ const ChatWidgetInner: React.FC<ChatWidgetProps> = ({
     width: '56px',
     height: '56px',
     borderRadius: '50%',
-    backgroundColor: effectiveTheme.colors.primary,
+    backgroundColor: themeObj.colors.primary,
     color: '#fff',
     border: 'none',
     cursor: 'pointer',
-    boxShadow: effectiveTheme.shadows.lg,
+    boxShadow: themeObj.shadows.lg,
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
-    transition: `transform ${effectiveTheme.transitions.normal}, box-shadow ${effectiveTheme.transitions.fast}`,
+    transition: `transform ${themeObj.transitions.normal}, box-shadow ${themeObj.transitions.fast}`,
     animation: isMinimized ? 'pulse 2s infinite' : 'none',
   };
 
@@ -312,42 +293,29 @@ const ChatWidgetInner: React.FC<ChatWidgetProps> = ({
     maxWidth: 'calc(100vw - 48px)',
     height: '500px',
     maxHeight: 'calc(100vh - 96px)',
-    backgroundColor: effectiveTheme.colors.background,
-    borderRadius: effectiveTheme.radii.lg,
-    boxShadow: effectiveTheme.shadows.lg,
-    border: `1px solid ${effectiveTheme.colors.border}`,
+    backgroundColor: themeObj.colors.background,
+    borderRadius: themeObj.radii.lg,
+    boxShadow: themeObj.shadows.lg,
+    border: `1px solid ${themeObj.colors.border}`,
     display: 'flex',
     flexDirection: 'column',
     overflow: 'hidden',
     opacity: isOpen ? 1 : 0,
     transform: isOpen ? 'scale(1) translateY(0)' : 'scale(0.95) translateY(20px)',
     pointerEvents: isOpen ? 'auto' : 'none',
-    transition: `opacity ${effectiveTheme.transitions.normal}, transform ${effectiveTheme.transitions.normal}`,
+    transition: `opacity ${themeObj.transitions.normal}, transform ${themeObj.transitions.normal}`,
   };
 
   if (typeof window === 'undefined') return null;
 
-  // Inject global styles for animations
-  useEffect(() => {
-    const style = document.createElement('style');
-    style.textContent = `
-      @keyframes pulse {
-        0%, 100% { box-shadow: 0 0 0 0 rgba(37, 99, 235, 0.4); }
-        50% { box-shadow: 0 0 0 10px rgba(37, 99, 235, 0); }
-      }
-      @keyframes slideUp {
-        from { opacity: 0; transform: translateY(10px); }
-        to { opacity: 1; transform: translateY(0); }
-      }
-    `;
-    document.head.appendChild(style);
-    return () => {
-      document.head.removeChild(style);
-    };
-  }, []);
-
   return (
     <>
+      <style>{`
+        @keyframes pulse {
+          0%, 100% { box-shadow: 0 0 0 0 rgba(37, 99, 235, 0.4); }
+          50% { box-shadow: 0 0 0 10px rgba(37, 99, 235, 0); }
+        }
+      `}</style>
 
       {!isOpen && !isMinimized && (
         <button
@@ -372,7 +340,7 @@ const ChatWidgetInner: React.FC<ChatWidgetProps> = ({
               zIndex: 9998,
               opacity: isOpen ? 1 : 0,
               pointerEvents: isOpen ? 'auto' : 'none',
-              transition: `opacity ${effectiveTheme.transitions.normal}`,
+              transition: `opacity ${themeObj.transitions.normal}`,
             }}
             onClick={closeWidget}
             aria-hidden="true"
@@ -383,18 +351,18 @@ const ChatWidgetInner: React.FC<ChatWidgetProps> = ({
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
-                padding: `${effectiveTheme.spacing.md} ${effectiveTheme.spacing.lg}`,
-                backgroundColor: effectiveTheme.colors.surface,
-                borderBottom: `1px solid ${effectiveTheme.colors.border}`,
+                padding: `${themeObj.spacing.md} ${themeObj.spacing.lg}`,
+                backgroundColor: themeObj.colors.surface,
+                borderBottom: `1px solid ${themeObj.colors.border}`,
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: effectiveTheme.spacing.sm }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: themeObj.spacing.sm }}>
                 <div
                   style={{
                     width: '32px',
                     height: '32px',
-                    borderRadius: effectiveTheme.radii.full,
-                    backgroundColor: effectiveTheme.colors.primary,
+                    borderRadius: themeObj.radii.full,
+                    backgroundColor: themeObj.colors.primary,
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
@@ -406,11 +374,11 @@ const ChatWidgetInner: React.FC<ChatWidgetProps> = ({
                   </svg>
                 </div>
                 <div>
-                  <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 600, color: effectiveTheme.colors.text }}>Scout Assistant</h3>
-                  <span style={{ fontSize: '11px', color: effectiveTheme.colors.textMuted }}>Powered by Scout.io</span>
+                  <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 600, color: themeObj.colors.text }}>Scout Assistant</h3>
+                  <span style={{ fontSize: '11px', color: themeObj.colors.textMuted }}>Powered by Scout.io</span>
                 </div>
               </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: effectiveTheme.spacing.xs }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: themeObj.spacing.xs }}>
                 <button
                   onClick={toggleTheme}
                   style={{
@@ -419,12 +387,12 @@ const ChatWidgetInner: React.FC<ChatWidgetProps> = ({
                     justifyContent: 'center',
                     width: '32px',
                     height: '32px',
-                    borderRadius: effectiveTheme.radii.full,
+                    borderRadius: themeObj.radii.full,
                     backgroundColor: 'transparent',
-                    border: `1px solid ${effectiveTheme.colors.border}`,
-                    color: effectiveTheme.colors.text,
+                    border: `1px solid ${themeObj.colors.border}`,
+                    color: themeObj.colors.text,
                     cursor: 'pointer',
-                    transition: `background-color ${effectiveTheme.transitions.fast}`,
+                    transition: `background-color ${themeObj.transitions.fast}`,
                   }}
                   aria-label={`Switch to ${mode === 'light' ? 'dark' : 'light'} mode`}
                 >
@@ -454,12 +422,12 @@ const ChatWidgetInner: React.FC<ChatWidgetProps> = ({
                     justifyContent: 'center',
                     width: '32px',
                     height: '32px',
-                    borderRadius: effectiveTheme.radii.full,
+                    borderRadius: themeObj.radii.full,
                     backgroundColor: 'transparent',
-                    border: `1px solid ${effectiveTheme.colors.border}`,
-                    color: effectiveTheme.colors.text,
+                    border: `1px solid ${themeObj.colors.border}`,
+                    color: themeObj.colors.text,
                     cursor: 'pointer',
-                    transition: `background-color ${effectiveTheme.transitions.fast}`,
+                    transition: `background-color ${themeObj.transitions.fast}`,
                   }}
                   aria-label="Minimize"
                 >
@@ -475,12 +443,12 @@ const ChatWidgetInner: React.FC<ChatWidgetProps> = ({
                     justifyContent: 'center',
                     width: '32px',
                     height: '32px',
-                    borderRadius: effectiveTheme.radii.full,
+                    borderRadius: themeObj.radii.full,
                     backgroundColor: 'transparent',
-                    border: `1px solid ${effectiveTheme.colors.border}`,
-                    color: effectiveTheme.colors.text,
+                    border: `1px solid ${themeObj.colors.border}`,
+                    color: themeObj.colors.text,
                     cursor: 'pointer',
-                    transition: `background-color ${effectiveTheme.transitions.fast}`,
+                    transition: `background-color ${themeObj.transitions.fast}`,
                   }}
                   aria-label="Close"
                 >
@@ -500,10 +468,10 @@ const ChatWidgetInner: React.FC<ChatWidgetProps> = ({
             {error && (
               <div
                 style={{
-                  padding: `${effectiveTheme.spacing.sm} ${effectiveTheme.spacing.md}`,
-                  backgroundColor: `${effectiveTheme.colors.error}15`,
-                  borderTop: `1px solid ${effectiveTheme.colors.error}`,
-                  color: effectiveTheme.colors.error,
+                  padding: `${themeObj.spacing.sm} ${themeObj.spacing.md}`,
+                  backgroundColor: `${themeObj.colors.error}15`,
+                  borderTop: `1px solid ${themeObj.colors.error}`,
+                  color: themeObj.colors.error,
                   fontSize: '12px',
                   display: 'flex',
                   alignItems: 'center',
@@ -517,7 +485,7 @@ const ChatWidgetInner: React.FC<ChatWidgetProps> = ({
                   style={{
                     background: 'none',
                     border: 'none',
-                    color: effectiveTheme.colors.error,
+                    color: themeObj.colors.error,
                     cursor: 'pointer',
                     fontSize: '16px',
                     lineHeight: 1,
@@ -532,9 +500,9 @@ const ChatWidgetInner: React.FC<ChatWidgetProps> = ({
 
             <div
               style={{
-                padding: effectiveTheme.spacing.md,
-                backgroundColor: effectiveTheme.colors.surface,
-                borderTop: `1px solid ${effectiveTheme.colors.border}`,
+                padding: themeObj.spacing.md,
+                backgroundColor: themeObj.colors.surface,
+                borderTop: `1px solid ${themeObj.colors.border}`,
               }}
             >
               <InputBox
@@ -547,13 +515,13 @@ const ChatWidgetInner: React.FC<ChatWidgetProps> = ({
             {showBranding && (
               <div
                 style={{
-                  padding: effectiveTheme.spacing.xs,
+                  padding: themeObj.spacing.xs,
                   textAlign: 'center',
                   fontSize: '10px',
-                  color: effectiveTheme.colors.textMuted,
+                  color: themeObj.colors.textMuted,
                 }}
               >
-                Powered by <a href="https://vforge-tech.github.io/Scout.io/" target="_blank" rel="noopener noreferrer" style={{ color: effectiveTheme.colors.primary, textDecoration: 'none' }}>Scout.io</a>
+                Powered by <a href="https://vforge-tech.github.io/Scout.io/" target="_blank" rel="noopener noreferrer" style={{ color: themeObj.colors.primary, textDecoration: 'none' }}>Scout.io</a>
               </div>
             )}
           </div>
@@ -569,11 +537,11 @@ const ChatWidgetInner: React.FC<ChatWidgetProps> = ({
             width: '56px',
             height: '56px',
             borderRadius: '50%',
-            backgroundColor: effectiveTheme.colors.primary,
+            backgroundColor: themeObj.colors.primary,
             color: '#fff',
             border: 'none',
             cursor: 'pointer',
-            boxShadow: effectiveTheme.shadows.lg,
+            boxShadow: themeObj.shadows.lg,
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
@@ -595,7 +563,7 @@ const ChatWidgetInner: React.FC<ChatWidgetProps> = ({
                 minWidth: '18px',
                 height: '18px',
                 borderRadius: '9px',
-                backgroundColor: effectiveTheme.colors.error,
+                backgroundColor: themeObj.colors.error,
                 color: '#fff',
                 fontSize: '10px',
                 fontWeight: 600,
@@ -616,7 +584,7 @@ const ChatWidgetInner: React.FC<ChatWidgetProps> = ({
 
 export const ChatWidget: React.FC<ChatWidgetProps> = (props) => {
   return (
-    <ThemeProvider theme={props.theme}>
+    <ThemeProvider theme={props.theme} primaryColor={props.primaryColor}>
       <ChatWidgetInner {...props} />
     </ThemeProvider>
   );
@@ -627,10 +595,13 @@ export const initWidget = (config: ChatWidgetProps) => {
 
   const container = document.createElement('div');
   container.id = 'scout-widget-root';
+  // The site's styles stop at the shadow root, and inherited ones here; only its font goes in.
+  container.style.cssText = 'all: initial; font-family: inherit;';
   document.body.appendChild(container);
+  const inside = container.attachShadow({ mode: 'open' });
 
   const controls: { current: WidgetControls | null } = { current: null };
-  const root = createRoot(container);
+  const root = createRoot(inside);
   root.render(<ChatWidget {...config} controls={controls} />);
 
   return {
