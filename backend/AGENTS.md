@@ -28,9 +28,19 @@ application role's grants. A new tenant table needs both policies and `FORCE`;
 ## Intentionally unauthenticated routes
 
 `/health`, `/health/ready`, `/metrics` (must not be exposed publicly),
-`/api/v1/auth/{login,register,refresh,logout,mfa/verify-login}`,
+`/api/v1/auth/{login,demo,register,refresh,logout,mfa/verify-login}`,
 `/api/v1/widget/sessions`, `/api/v1/webhooks/razorpay` (signature checked).
 `tests/test_route_auth.py` fails when another one appears.
+
+## Model calls and the demo
+
+Every call to a model or embedding provider goes through `reserve()` in
+`core/ai/budget.py` first and settles afterwards; that is what makes
+`AI_DAILY_BUDGET_USD` a ceiling. `AIRouter` and `EmbeddingService` do it already.
+
+A visitor of the public demo may use only what `core/demo.py` lists in `ALLOWED`.
+A new route is closed to them until it is added there. Do not add one that shows
+other visitors' conversations or that writes.
 
 ## Settings
 

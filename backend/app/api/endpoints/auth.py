@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_db, get_db_admin
+from app.core import demo
 from app.core.config import get_settings
 from app.core.rate_limit import Attempts, client_address, limit_address
 from app.core.security import (
@@ -14,9 +15,10 @@ from app.core.security import (
     hash_password,
     verify_password,
 )
-from app.db.session import bind_platform
+from app.db.session import bind_organization, bind_platform
 from app.models import Organization, User
 from app.schemas.auth import (
+    DemoSession,
     LoginRequest,
     MfaRequiredResponse,
     RefreshRequest,
@@ -46,6 +48,11 @@ def register(
     Uses the platform-admin bypass session so the bootstrap rows can be
     inserted under RLS before any org-scoped context exists.
     """
+    if not get_settings().registration_enabled:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="New accounts are not open on this server.",
+        )
     existing = db.query(User).filter(User.email == payload.email).first()
     if existing:
         raise HTTPException(
@@ -90,6 +97,27 @@ def register(
     )
 
     return TokenResponse(access_token=access_token, refresh_token=refresh_token)
+
+
+@router.post(
+    "/demo",
+    response_model=DemoSession,
+    dependencies=[Depends(limit_address("demo-sign-in", "rate_limit_demo_sign_in"))],
+)
+def enter_demo(db: Session = Depends(get_db)):
+    """A 30 minute session in the read-only demo organization, without an account."""
+    if not get_settings().demo_enabled:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="There is no demo on this server."
+        )
+    bind_organization(db, demo.DEMO_ORG_ID)
+    if db.query(User.id).filter(User.id == demo.DEMO_USER_ID).first() is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="The demo is still being prepared. Try again in a minute.",
+            headers={"Retry-After": "30"},
+        )
+    return DemoSession(access_token=demo.visitor_token(), expires_in=demo.SESSION_MINUTES * 60)
 
 
 @router.get("/me")
@@ -193,7 +221,7 @@ def refresh(payload: RefreshRequest, db: Session = Depends(get_db)):
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
 def logout(payload: RefreshRequest, request: Request, db: Session = Depends(get_db)):
     token_data = decode_token(payload.refresh_token)
-    if token_data and token_data.get("sub"):
+    if token_data and token_data.get("type") == "refresh":
         from app.models import User as UserModel
         bind_platform(db)
         user = db.query(UserModel).filter(UserModel.id == UUID(token_data["sub"])).first()

@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_db
 from app.core.billing.limits import count_message, take_message
 from app.core.config import get_settings
+from app.core.demo import limit_messages
 from app.core.pipeline.response_pipeline import ResponsePipeline, sse_wrap, store_reply
 from app.core.rate_limit import hit, limit_address
 from app.core.security import create_access_token, decode_token
@@ -147,6 +148,7 @@ def send_widget_message(
     _check_session_id(payload, session)
     hit("widget-visitor", str(session.id), get_settings().rate_limit_per_session)
     hit("widget-org", str(session.organization_id), get_settings().rate_limit_per_org)
+    limit_messages(request, session.organization_id, str(session.id))
     take_message(db, session.organization)
     user_msg = Message(
         session_id=session.id,
@@ -214,6 +216,7 @@ def send_widget_message_stream(
     _check_session_id(payload, session)
     hit("widget-visitor", str(session.id), get_settings().rate_limit_per_session)
     hit("widget-org", str(session.organization_id), get_settings().rate_limit_per_org)
+    limit_messages(request, session.organization_id, str(session.id))
     take_message(db, session.organization)
     user_msg = Message(
         session_id=session.id,
