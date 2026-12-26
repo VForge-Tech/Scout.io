@@ -74,7 +74,7 @@ def test_mfa_setup_returns_secret_and_qr(client: TestClient, db):
     assert data["secret"]
     assert data["provisioning_uri"].startswith("otpauth://totp/")
     assert "Scout.io" in data["provisioning_uri"]
-    assert data["qr_data_uri"].startswith("data:image/png;base64,")
+    assert data["qr_data_uri"].startswith("data:image/svg+xml;base64,")
 
 
 def test_mfa_enable_persists_encrypted_secret_and_hashed_codes(client: TestClient, db):

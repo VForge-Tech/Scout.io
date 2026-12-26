@@ -7,6 +7,7 @@ import bcrypt
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_db_with_org
@@ -247,18 +248,18 @@ async def test_external_connectivity(
     # Test Database
     start = time.time()
     try:
-        db.execute(db.bind.text("SELECT 1"))
+        db.execute(text("SELECT 1"))
         results.append(ConnectivityTestResponse(
             service="database",
             status="healthy",
             response_time_ms=round((time.time() - start) * 1000, 2),
-            details={"type": "postgresql"}
+            details={"type": db.get_bind().dialect.name}
         ))
     except Exception as e:
         results.append(ConnectivityTestResponse(
             service="database",
             status="unhealthy",
-            error=str(e)
+            error=type(e).__name__
         ))
     
     # Test Redis
@@ -272,13 +273,12 @@ async def test_external_connectivity(
             service="redis",
             status="healthy",
             response_time_ms=round((time.time() - start) * 1000, 2),
-            details={"url": settings.redis_url.split("@")[-1] if "@" in settings.redis_url else "local"}
         ))
     except Exception as e:
         results.append(ConnectivityTestResponse(
             service="redis",
             status="unhealthy",
-            error=str(e)
+            error=type(e).__name__
         ))
     
     # Test Qdrant
@@ -291,15 +291,11 @@ async def test_external_connectivity(
                 api_key=settings.qdrant_api_key if hasattr(settings, 'qdrant_api_key') else None,
                 timeout=10
             )
-            collections = client.get_collections()
+            client.get_collections()
             results.append(ConnectivityTestResponse(
                 service="qdrant",
                 status="healthy",
                 response_time_ms=round((time.time() - start) * 1000, 2),
-                details={
-                    "collections": len(collections.collections),
-                    "collection_names": [c.name for c in collections.collections]
-                }
             ))
         else:
             results.append(ConnectivityTestResponse(
@@ -311,7 +307,7 @@ async def test_external_connectivity(
         results.append(ConnectivityTestResponse(
             service="qdrant",
             status="unhealthy",
-            error=str(e)
+            error=type(e).__name__
         ))
     
     # Test OpenAI
@@ -335,7 +331,7 @@ async def test_external_connectivity(
                     results.append(ConnectivityTestResponse(
                         service="openai",
                         status="unhealthy",
-                        error=f"HTTP {resp.status_code}: {resp.text[:200]}"
+                        error=f"HTTP {resp.status_code}"
                     ))
         else:
             results.append(ConnectivityTestResponse(
@@ -347,7 +343,7 @@ async def test_external_connectivity(
         results.append(ConnectivityTestResponse(
             service="openai",
             status="unhealthy",
-            error=str(e)
+            error=type(e).__name__
         ))
     
     # Test Anthropic
@@ -372,7 +368,7 @@ async def test_external_connectivity(
                     results.append(ConnectivityTestResponse(
                         service="anthropic",
                         status="unhealthy",
-                        error=f"HTTP {resp.status_code}: {resp.text[:200]}"
+                        error=f"HTTP {resp.status_code}"
                     ))
         else:
             results.append(ConnectivityTestResponse(
@@ -384,7 +380,7 @@ async def test_external_connectivity(
         results.append(ConnectivityTestResponse(
             service="anthropic",
             status="unhealthy",
-            error=str(e)
+            error=type(e).__name__
         ))
     
     return results

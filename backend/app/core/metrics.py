@@ -147,7 +147,9 @@ def _sample_dependency_health() -> None:
 
     services = check_dependencies()
     for service, status in services.items():
-        DEPENDENCY_HEALTH.labels(service=service).set(1 if status == "ok" else 0)
+        DEPENDENCY_HEALTH.labels(service=service).set(
+            1 if status in ("ok", "skipped") else 0
+        )
 
 
 class _MetricsSampler(threading.Thread):
@@ -156,10 +158,10 @@ class _MetricsSampler(threading.Thread):
     def __init__(self, interval: float = 15.0):
         super().__init__(daemon=True, name="metrics-sampler")
         self.interval = interval
-        self._stop = threading.Event()
+        self._stop_event = threading.Event()
 
     def run(self) -> None:
-        while not self._stop.wait(self.interval):
+        while not self._stop_event.wait(self.interval):
             try:
                 _sample_queue_depths()
             except Exception as e:  # noqa: BLE001
@@ -170,7 +172,7 @@ class _MetricsSampler(threading.Thread):
                 logger.debug("Dependency health sampling error: %s", e)
 
     def stop(self) -> None:
-        self._stop.set()
+        self._stop_event.set()
 
 
 # ---------------------------------------------------------------------------
@@ -181,11 +183,13 @@ _SKIPPED_PATHS = {"/metrics", "/health", "/health/ready"}
 
 
 def _route_template(request: Request) -> str:
-    """Resolve the matched route path template for low-cardinality labels."""
-    route = request.scope.get("route")
-    path = getattr(route, "path", None)
-    if path:
-        return path
+    """Path with parameter values replaced by their names, for bounded labels.
+
+    ``route.path`` alone omits the prefixes of nested routers.
+    """
+    if request.scope.get("route") is not None:
+        names = {str(v): f"{{{k}}}" for k, v in request.scope.get("path_params", {}).items()}
+        return "/".join(names.get(part, part) for part in request.url.path.split("/"))
     # Fall back to the first two path segments to bound cardinality for 404s.
     segments = request.url.path.strip("/").split("/")
     return "/" + "/".join(segments[:2]) if segments[0] else "/"
@@ -196,17 +200,19 @@ class MetricsMiddleware(BaseHTTPMiddleware):
         if request.url.path in _SKIPPED_PATHS:
             return await call_next(request)
 
-        path = _route_template(request)
+        # The route is known only after routing, so the label is read afterwards.
         method = request.method
         start = time.perf_counter()
         try:
             response: Response = await call_next(request)
         except Exception:
+            path = _route_template(request)
             HTTP_REQUESTS.labels(method=method, path=path, status="500").inc()
             HTTP_REQUEST_DURATION.labels(method=method, path=path).observe(
                 time.perf_counter() - start
             )
             raise
+        path = _route_template(request)
         HTTP_REQUESTS.labels(method=method, path=path, status=str(response.status_code)).inc()
         HTTP_REQUEST_DURATION.labels(method=method, path=path).observe(
             time.perf_counter() - start
@@ -239,7 +245,7 @@ _sampler: Optional[_MetricsSampler] = None
 
 
 def setup_metrics(app) -> None:
-    """Add the /metrics route, middleware, and start the background sampler."""
+    """Add the /metrics route and the request middleware."""
     from fastapi import FastAPI
     from fastapi.responses import Response as FastAPIResponse
 
@@ -253,10 +259,19 @@ def setup_metrics(app) -> None:
     app.add_middleware(MetricsMiddleware)
     register_celery_metrics()
 
+
+def start_sampler() -> None:
     global _sampler
     if _sampler is None:
         _sampler = _MetricsSampler()
         _sampler.start()
+
+
+def stop_sampler() -> None:
+    global _sampler
+    if _sampler is not None:
+        _sampler.stop()
+        _sampler = None
 
 
 def trace_id_for_request(request: Request) -> str:

@@ -171,7 +171,7 @@ Postgres/Redis/Qdrant/Vault — identical to the first deploy.
 
 | Workflow | Trigger | Purpose |
 | --- | --- | --- |
-| `.github/workflows/ci.yml` | Every pull request | Backend pytest + syntax check, frontend vitest + typecheck, widget vitest + typecheck. All steps must pass for the PR to be mergeable. |
+| `.github/workflows/ci.yml` | Every pull request and every push to `main` | Backend tests on SQLite and on PostgreSQL with pgvector, one migration head, frontend and widget tests, type checks and builds, compose validation and a backend image build, dependency audits and a secret scan of new commits. |
 | `.github/workflows/build.yml` | Push to `main` (after merge) | Build and push `backend`, `frontend`, and `widget` images to GitHub Container Registry (GHCR), tagged with the commit SHA and `latest`. |
 
 There is **no** `deploy-staging.yml` yet. Staging deployment is deferred until the
@@ -191,12 +191,15 @@ Untested code must not merge to `main`. Configure branch protection on the `main
    - `Backend (pytest + syntax)`
    - `Frontend (vitest + typecheck)`
    - `Widget (vitest + typecheck)`
+   - `Backend (PostgreSQL)`
+   - `Compose files and backend image`
+   - `Dependency audit and secret scan`
 6. Enable **Do not allow bypassing the above settings**.
 7. Optionally enable **Require branches to be up to date before merging** so a new
    commit on `main` forces a re-run before the PR can merge.
 
 Until this rule is enabled, use the GitHub UI **Settings → Branches** for the `main`
-branch and add the three checks as required status checks. CI must be green before any
+branch and add these checks as required status checks. CI must be green before any
 merge, and `build.yml` will only run on `main` after a merged, tested PR.
 
 ## Secrets

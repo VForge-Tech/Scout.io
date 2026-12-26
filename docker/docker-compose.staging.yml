@@ -76,8 +76,8 @@ services:
 
   backend:
     build:
-      context: ../backend
-      dockerfile: Dockerfile
+      context: ..
+      dockerfile: backend/Dockerfile
     image: ghcr.io/${IMAGE_NAMESPACE:-scout-io}/backend:${IMAGE_TAG:-latest}
     environment:
       - DEPLOYMENT_ENV=staging
@@ -114,8 +114,8 @@ services:
 
   frontend:
     build:
-      context: ../frontend
-      dockerfile: Dockerfile
+      context: ..
+      dockerfile: frontend/Dockerfile
       args:
         NEXT_PUBLIC_API_URL: ${STAGING_API_URL:-https://staging.scout.io}
         NEXT_PUBLIC_WS_URL: ${STAGING_WS_URL:-wss://staging.scout.io/ws}
@@ -139,8 +139,8 @@ services:
 
   celery_worker:
     build:
-      context: ../backend
-      dockerfile: Dockerfile
+      context: ..
+      dockerfile: backend/Dockerfile
     image: ghcr.io/${IMAGE_NAMESPACE:-scout-io}/backend:${IMAGE_TAG:-latest}
     command: celery -A app.tasks.embedding_tasks.celery_app worker --loglevel=info
     environment:
@@ -168,8 +168,8 @@ services:
 
   celery_billing_worker:
     build:
-      context: ../backend
-      dockerfile: Dockerfile
+      context: ..
+      dockerfile: backend/Dockerfile
     image: ghcr.io/${IMAGE_NAMESPACE:-scout-io}/backend:${IMAGE_TAG:-latest}
     command: celery -A app.tasks.billing_tasks.celery_app worker --loglevel=info
     environment:
@@ -197,8 +197,8 @@ services:
 
   celery_beat:
     build:
-      context: ../backend
-      dockerfile: Dockerfile
+      context: ..
+      dockerfile: backend/Dockerfile
     image: ghcr.io/${IMAGE_NAMESPACE:-scout-io}/backend:${IMAGE_TAG:-latest}
     command: celery -A app.tasks.analytics_tasks.celery_app beat --loglevel=info
     environment:
@@ -221,8 +221,8 @@ services:
 
   celery_billing_beat:
     build:
-      context: ../backend
-      dockerfile: Dockerfile
+      context: ..
+      dockerfile: backend/Dockerfile
     image: ghcr.io/${IMAGE_NAMESPACE:-scout-io}/backend:${IMAGE_TAG:-latest}
     command: celery -A app.tasks.billing_tasks.celery_app beat --loglevel=info
     environment:

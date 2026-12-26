@@ -274,39 +274,17 @@ def system_health(
     db: Session = Depends(get_db_admin),
     admin: User = Depends(require_platform_admin),
 ):
-    import redis
+    from app.core.health import check_dependencies
 
-    from app.core.config import get_settings
-
-    settings = get_settings()
-    services = {}
-
-    # Database
-    try:
-        db.execute(db.bind.text("SELECT 1"))
-        services["database"] = {"status": "healthy"}
-    except Exception as e:
-        services["database"] = {"status": "unhealthy", "error": str(e)}
-
-    # Redis
-    try:
-        r = redis.from_url(settings.redis_url)
-        r.ping()
-        r.close()
-        services["redis"] = {"status": "healthy"}
-    except Exception as e:
-        services["redis"] = {"status": "unhealthy", "error": str(e)}
-
-    # Qdrant
-    try:
-        from qdrant_client import QdrantClient
-
-        qdrant = QdrantClient(url=settings.qdrant_url)
-        qdrant.get_collections()
-        services["qdrant"] = {"status": "healthy"}
-    except Exception as e:
-        services["qdrant"] = {"status": "unhealthy", "error": str(e)}
-
+    services = {
+        name: (
+            {"status": "healthy"}
+            if state in ("ok", "skipped")
+            else {"status": "unhealthy", "error": state}
+        )
+        for name, state in check_dependencies().items()
+        if name != "self"
+    }
     all_healthy = all(s["status"] == "healthy" for s in services.values())
 
     return {"status": "healthy" if all_healthy else "degraded", "services": services}

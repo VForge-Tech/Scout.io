@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from slowapi.middleware import SlowAPIMiddleware
@@ -34,8 +35,12 @@ init_secret_manager(
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     from app.core.logging_config import setup_logging
+    from app.core.metrics import start_sampler, stop_sampler
+
     setup_logging()
+    start_sampler()
     yield
+    stop_sampler()
 
 
 app = FastAPI(
@@ -65,7 +70,7 @@ app.add_middleware(SecurityHeadersMiddleware)
 from app.core.tracing import setup_tracing
 setup_tracing(app)
 
-# Metrics (/metrics + request metrics middleware + background sampler)
+# Metrics (/metrics + request metrics middleware)
 from app.core.metrics import setup_metrics
 setup_metrics(app)
 
@@ -89,9 +94,9 @@ async def health_check():
 
 
 @app.get("/health/ready")
-async def readiness_check():
-    from app.core.health import check_dependencies
+def readiness_check():
+    """503 when a required dependency is down, so load balancers skip this replica."""
+    from app.core.health import readiness
 
-    services = check_dependencies()
-    all_ok = all(v == "ok" for v in services.values())
-    return {"status": "healthy" if all_ok else "degraded", "services": services}
+    status_code, body = readiness()
+    return JSONResponse(body, status_code=status_code)

@@ -24,7 +24,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from uuid import UUID
 
-from jose import JWTError, jwt
+import jwt
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
@@ -97,7 +97,7 @@ class OffboardingService:
         settings = get_settings()
         try:
             payload = jwt.decode(token, settings.jwt_secret, algorithms=["HS256"])
-        except JWTError:
+        except jwt.PyJWTError:
             return False
         return (
             payload.get("type") == "offboard_confirm"
