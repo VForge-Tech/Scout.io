@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, streamRequest, SSEEvent } from '../../lib/api';
+import { DEMO_QUESTIONS } from '../../lib/demo';
 import DashboardLayout from '../../components/DashboardLayout';
 
 interface PlaygroundChatbot {
@@ -37,8 +38,8 @@ export default function Playground() {
     return () => { cancelled = true; };
   }, []);
 
-  const send = useCallback(async () => {
-    const content = input.trim();
+  const send = useCallback(async (question?: string) => {
+    const content = (question ?? input).trim();
     if (!content || !chatbotId || streaming) return;
     setInput('');
     setError('');
@@ -47,12 +48,18 @@ export default function Playground() {
     setStreaming(true);
 
     let acc = '';
+    let finished = false;
+    // Without a single word of an answer the empty bubble only confuses.
+    const dropEmptyReply = () => {
+      if (!acc) setMessages((prev) => prev.slice(0, -1));
+    };
     try {
       await streamRequest(`/chatbots/${chatbotId}/messages/stream`, { content }, (evt: SSEEvent) => {
         if (evt.type === 'token') {
           acc += String(evt.content ?? '');
           setMessages((prev) => [...prev.slice(0, -1), { role: 'assistant', content: acc }]);
         } else if (evt.type === 'done') {
+          finished = true;
           if (typeof evt.reply === 'string') acc = evt.reply;
           setMessages((prev) => [...prev.slice(0, -1), { role: 'assistant', content: acc }]);
           setLatency({
@@ -60,15 +67,23 @@ export default function Playground() {
             total: Number(evt.total_latency_ms) || 0,
           });
         } else if (evt.type === 'error') {
+          finished = true;
           setError(String(evt.message ?? 'Stream error'));
+          dropEmptyReply();
         }
       });
+      if (!finished) {
+        setError('The connection ended before the answer was complete.');
+        dropEmptyReply();
+      }
     } catch (e: any) {
-      setError(e.message || 'Failed to send message');
-      setMessages((prev) => [
-        ...prev.slice(0, -1),
-        { role: 'assistant', content: acc || 'Sorry, I encountered an error. Please try again.' },
-      ]);
+      // fetch reports every network problem as a TypeError.
+      setError(
+        e instanceof TypeError
+          ? 'The server cannot be reached. Try again in a moment.'
+          : e.message || 'Failed to send message',
+      );
+      dropEmptyReply();
     } finally {
       setStreaming(false);
     }
@@ -149,6 +164,21 @@ export default function Playground() {
             </div>
           )}
 
+          {DEMO_QUESTIONS[chatbotId] && (
+            <div className="mt-4 flex flex-wrap gap-2">
+              {DEMO_QUESTIONS[chatbotId].map((question) => (
+                <button
+                  key={question}
+                  onClick={() => send(question)}
+                  disabled={streaming}
+                  className="px-3 py-1.5 text-left text-sm rounded-full border border-amber-300 text-amber-800 bg-amber-50 hover:bg-amber-100 disabled:opacity-50"
+                >
+                  {question}
+                </button>
+              ))}
+            </div>
+          )}
+
           <div className="mt-4 flex space-x-3">
             <textarea
               value={input}
@@ -165,7 +195,7 @@ export default function Playground() {
               className="flex-1 border rounded-md px-3 py-2 disabled:opacity-50"
             />
             <button
-              onClick={send}
+              onClick={() => send()}
               disabled={streaming || !chatbotId || !input.trim()}
               className="px-4 py-2 bg-blue-600 text-white rounded-md text-sm hover:bg-blue-700 disabled:opacity-50"
             >

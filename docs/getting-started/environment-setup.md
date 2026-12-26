@@ -113,6 +113,32 @@ RATE_LIMIT_LOGIN=20/minute
 TRUSTED_PROXY_COUNT=0
 ```
 
+### Spending limit and public demo
+
+```env
+# Dollars all model calls together may cost per UTC day. Unset: no ceiling.
+# With one, calls are refused while Redis cannot be reached.
+# AI_DAILY_BUDGET_USD=5
+# Conversation memory and answer caches in Redis. Follows CELERY_ENABLED unless set.
+# REDIS_MEMORY_ENABLED=true
+
+# Public demo: visitors enter one read-only sample organization without an account.
+DEMO_ENABLED=false
+RATE_LIMIT_DEMO_SIGN_IN=20/hour
+DEMO_MESSAGES_PER_VISITOR=20/hour
+DEMO_MESSAGES_PER_ADDRESS=60/hour
+REGISTRATION_ENABLED=true
+# /metrics needs no sign-in. Turn it off where no proxy blocks it.
+EXPOSE_METRICS=true
+EXPOSE_DOCS=true
+
+# Used in the embed code. Without PUBLIC_API_URL the address of the request is used.
+# PUBLIC_API_URL=https://api.example.com
+# WIDGET_SCRIPT_URL=https://vforge-tech.github.io/Scout.io/widget/v1/scout-widget.js
+```
+
+The demo is described in [demo deployment](demo-deployment.md#public-demo-on-render).
+
 ### Feature flags
 
 ```env

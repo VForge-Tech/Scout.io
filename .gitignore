@@ -50,3 +50,6 @@ docker-data/
 *.db
 *.tsbuildinfo
 .pytest_cache/
+
+# Copied from widget/dist when the site is built
+frontend/public/widget/

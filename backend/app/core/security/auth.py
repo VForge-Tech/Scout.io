@@ -24,10 +24,13 @@ def verify_password(plain: str, hashed: str) -> bool:
 
 
 def create_access_token(
-    subject: str, organization_id: UUID | str | None = None, extra_claims: dict | None = None
+    subject: str,
+    organization_id: UUID | str | None = None,
+    extra_claims: dict | None = None,
+    minutes: int | None = None,
 ) -> str:
     expire = datetime.now(timezone.utc) + timedelta(
-        minutes=settings.jwt_expiration_minutes
+        minutes=minutes or settings.jwt_expiration_minutes
     )
     payload = {
         "sub": subject,

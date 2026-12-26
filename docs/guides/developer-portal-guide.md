@@ -162,7 +162,7 @@ generated snippet (also available via `GET /api/v1/developer/widget-snippet`).
 
 ```html
 <!-- Scout.io Chat Widget — add before </body> -->
-<script src="https://cdn.scout.io/widget/v1/scout-widget.js" defer></script>
+<script src="https://vforge-tech.github.io/Scout.io/widget/v1/scout-widget.js" defer></script>
 <script>
   window.addEventListener('load', function () {
     ScoutWidget.init({

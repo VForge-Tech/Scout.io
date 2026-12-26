@@ -23,6 +23,12 @@ class TokenResponse(BaseModel):
     token_type: str = "bearer"
 
 
+class DemoSession(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    expires_in: int
+
+
 class MfaStatusResponse(BaseModel):
     mfa_enabled: bool
 

@@ -118,7 +118,7 @@ export const MessageList: React.FC<MessageListProps> = ({ messages, isLoading })
   const messagesEndRef = React.useRef<HTMLDivElement>(null);
 
   const scrollToBottom = () => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   };
 
   React.useEffect(() => {

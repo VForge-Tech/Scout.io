@@ -3,6 +3,22 @@ export interface SSEEvent {
   [key: string]: unknown;
 }
 
+/** A request the server answered with an error status. */
+export class HttpError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+  }
+}
+
+/** Sends JSON and throws an HttpError that carries the server's explanation. */
+export async function post(url: string, init: RequestInit): Promise<Response> {
+  const res = await fetch(url, { ...init, method: 'POST' });
+  if (res.ok) return res;
+  const data = await res.json().catch(() => null);
+  const detail = typeof data?.detail === 'string' ? data.detail : `Request failed (${res.status})`;
+  throw new HttpError(detail, res.status);
+}
+
 /**
  * POST to a Server-Sent-Events endpoint and invoke `onEvent` for each
  * JSON `data:` frame as it arrives (token-by-token).
@@ -15,17 +31,7 @@ export async function consumeSSE(
   init: RequestInit,
   onEvent: (event: SSEEvent) => void,
 ): Promise<void> {
-  const res = await fetch(url, init);
-  if (!res.ok) {
-    let detail = `Request failed (${res.status})`;
-    try {
-      const data = await res.json();
-      if (data && typeof data.detail === 'string') detail = data.detail;
-    } catch {
-      // ignore parse failures; use the status-based message
-    }
-    throw new Error(detail);
-  }
+  const res = await post(url, init);
   if (!res.body) throw new Error('Streaming is not supported by this browser');
 
   const reader = res.body.getReader();

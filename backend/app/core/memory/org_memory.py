@@ -10,7 +10,7 @@ settings = get_settings()
 
 class OrganizationalMemory:
     def __init__(self, redis_client=None):
-        if not settings.celery_enabled or not settings.redis_url:
+        if not settings.uses_redis_memory:
             self.client = None
             self.ttl = 3600
             return

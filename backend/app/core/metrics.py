@@ -249,12 +249,14 @@ def setup_metrics(app) -> None:
     from fastapi import FastAPI
     from fastapi.responses import Response as FastAPIResponse
 
-    @app.get("/metrics", include_in_schema=False)
     async def metrics_endpoint() -> Response:
         return FastAPIResponse(
             content=generate_latest(),
             media_type=CONTENT_TYPE_LATEST,
         )
+
+    if get_settings().expose_metrics:
+        app.get("/metrics", include_in_schema=False)(metrics_endpoint)
 
     app.add_middleware(MetricsMiddleware)
     register_celery_metrics()

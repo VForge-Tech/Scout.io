@@ -5,6 +5,7 @@ from typing import Callable
 
 from fastapi import Request, Response
 from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.middleware.cors import CORSMiddleware
 from starlette.responses import JSONResponse
 
 
@@ -36,6 +37,31 @@ class RequestSizeLimitMiddleware(BaseHTTPMiddleware):
         # server (nginx/proxy) to enforce limits, as reading the stream here
         # would consume the body and break downstream parsing.
         return await call_next(request)
+
+
+class CrossOriginMiddleware:
+    """CORS with two answers.
+
+    The dashboard's origins are configured. The widget runs on customers' sites,
+    which are not known here, so its routes answer every origin. They take a
+    token in a header and never cookies, so no origin gains anything by that.
+    """
+
+    WIDGET = "/api/v1/widget/"
+
+    def __init__(self, app, **dashboard):
+        self.dashboard = CORSMiddleware(app, **dashboard)
+        self.widget = CORSMiddleware(
+            app,
+            allow_origins=["*"],
+            allow_methods=["POST"],
+            allow_headers=["Authorization", "Content-Type"],
+            max_age=86400,
+        )
+
+    async def __call__(self, scope, receive, send):
+        is_widget = scope["type"] == "http" and scope["path"].startswith(self.WIDGET)
+        await (self.widget if is_widget else self.dashboard)(scope, receive, send)
 
 
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):

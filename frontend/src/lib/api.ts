@@ -1,19 +1,8 @@
+import { leave } from './session';
+
 export function resolveApiBase(raw?: string): string {
   const trimmed = (raw || 'http://localhost:8000').replace(/\/+$/, '');
   return trimmed.endsWith('/api/v1') ? trimmed : `${trimmed}/api/v1`;
-}
-
-function getBasePath(): string {
-  if (typeof window === 'undefined') return '';
-  return (window as any).__NEXT_BASE_PATH__ || 
-         (process.env.NEXT_PUBLIC_BASE_PATH || '');
-}
-
-function redirectToLogin(): void {
-  if (typeof window !== 'undefined') {
-    const basePath = getBasePath();
-    window.location.href = `${basePath}/auth/login`;
-  }
 }
 
 export async function extractApiError(res: Response): Promise<string> {
@@ -77,9 +66,7 @@ async function send(path: string, options: RequestOptions = {}): Promise<Respons
     // 403 means signed in but not allowed; only 401 ends the session.
     if (res.status === 401) {
       if (typeof window !== 'undefined') {
-        localStorage.removeItem('access_token');
-        localStorage.removeItem('refresh_token');
-        redirectToLogin();
+        leave('expired');
       }
     }
     throw new Error(error.detail || 'Request failed');
@@ -156,6 +143,7 @@ export async function streamRequest(
     body: JSON.stringify(body),
   });
 
+  if (res.status === 401) leave('expired');
   if (!res.ok || !res.body) {
     throw new Error(await extractApiError(res));
   }

@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../../lib/api';
 import { usePolling } from '../../lib/usePolling';
@@ -64,7 +65,7 @@ function OnboardingChecklist() {
       </p>
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
         {checklist.steps.map((s) => (
-          <a
+          <Link
             key={s.step}
             href={STEP_LINKS[s.step] || '#'}
             className={`onboarding-step ${s.completed ? 'onboarding-step-completed' : 'onboarding-step-pending'}`}
@@ -75,7 +76,7 @@ function OnboardingChecklist() {
             <span className={`text-sm ${s.completed ? 'text-green-700' : 'text-gray-800'}`}>
               {s.label}
             </span>
-          </a>
+          </Link>
         ))}
       </div>
       <p className="text-xs text-gray-400 mt-3">
@@ -166,28 +167,24 @@ export default function DashboardOverview() {
               value={analytics?.total_chatbots ?? 0} 
               subtitle={`${analytics?.active_chatbots ?? 0} active`}
               icon="🤖"
-              trend="+12%"
             />
             <StatCard 
               title="Messages" 
               value={analytics?.total_messages ?? 0} 
               subtitle="Total across all chatbots"
               icon="💬"
-              trend="+23%"
             />
             <StatCard 
               title="Sessions" 
               value={analytics?.total_sessions ?? 0} 
               subtitle={`${analytics?.active_sessions ?? 0} active now`}
               icon="👥"
-              trend="+8%"
             />
             <StatCard 
               title="Tokens Used" 
               value={analytics?.total_tokens?.toLocaleString() ?? '0'} 
               subtitle="This month"
               icon="⚡"
-              trend="+5%"
             />
           </div>
 
@@ -229,7 +226,7 @@ export default function DashboardOverview() {
                 { label: 'Billing', href: '/dashboard/billing', icon: '💳', desc: 'Plan & usage' },
                 { label: 'Settings', href: '/dashboard/settings', icon: '⚙️', desc: 'Configuration' },
               ].map((item) => (
-                <a
+                <Link
                   key={item.href}
                   href={item.href}
                   className="action-card flex flex-col"
@@ -239,7 +236,7 @@ export default function DashboardOverview() {
                     <span className="action-card-title">{item.label}</span>
                   </div>
                   <p className="text-xs text-gray-500">{item.desc}</p>
-                </a>
+                </Link>
               ))}
             </div>
           </div>
@@ -254,13 +251,11 @@ function StatCard({
   value,
   subtitle,
   icon,
-  trend,
 }: {
   title: string;
   value: number | string;
   subtitle?: string;
   icon: string;
-  trend?: string;
 }) {
   return (
     <div className="stat-card gradient-border animate-fade-in">
@@ -274,14 +269,6 @@ function StatCard({
           {icon}
         </div>
       </div>
-      {trend && (
-        <div className="mt-4 flex items-center gap-1 text-xs text-green-600 font-medium">
-          <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 10l7-7m0 0l7 7m-7 7v18" />
-          </svg>
-          <span>{trend}</span>
-        </div>
-      )}
     </div>
   );
 }
@@ -298,7 +285,7 @@ function QuickActionCard({
   icon: string;
 }) {
   return (
-    <a href={href} className="action-card flex flex-col">
+    <Link href={href} className="action-card flex flex-col">
       <div className="flex items-center gap-3 mb-2">
         <span className="action-card-icon">{icon}</span>
         <span className="action-card-title">{title}</span>
@@ -312,6 +299,6 @@ function QuickActionCard({
           </svg>
         </span>
       </div>
-    </a>
+    </Link>
   );
 }

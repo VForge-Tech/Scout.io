@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { fetchArray, api } from '../../lib/api';
 import { usePolling } from '../../lib/usePolling';
@@ -58,11 +59,11 @@ export default function ChatbotsList() {
     setError(null);
     try {
       await api.delete(`/chatbots/${pendingDelete.id}`);
-      setPendingDelete(null);
       fetchChatbots();
     } catch (e: any) {
       setError(e.message);
     } finally {
+      setPendingDelete(null); // the message is behind the dialog
       setDeleting(false);
     }
   };
@@ -71,9 +72,9 @@ export default function ChatbotsList() {
     <DashboardLayout>
       <div className="flex justify-between items-center mb-6">
         <h2 className="text-2xl font-bold text-gray-900">Chatbots</h2>
-        <a href="/dashboard/chatbots/new" className="px-4 py-2 bg-blue-600 text-white rounded-md text-sm hover:bg-blue-700">
+        <Link href="/dashboard/chatbots/new" className="px-4 py-2 bg-blue-600 text-white rounded-md text-sm hover:bg-blue-700">
           Create Chatbot
-        </a>
+        </Link>
       </div>
 
       {loading && <p className="text-gray-500">Loading...</p>}
@@ -84,9 +85,9 @@ export default function ChatbotsList() {
           {chatbots.length === 0 ? (
             <div className="p-12 text-center">
               <p className="text-gray-500 mb-4">No chatbots yet</p>
-              <a href="/dashboard/chatbots/new" className="px-4 py-2 bg-blue-600 text-white rounded-md text-sm hover:bg-blue-700 inline-block">
+              <Link href="/dashboard/chatbots/new" className="px-4 py-2 bg-blue-600 text-white rounded-md text-sm hover:bg-blue-700 inline-block">
                 Create your first chatbot
-              </a>
+              </Link>
             </div>
           ) : (
             <table className="min-w-full divide-y divide-gray-200">
@@ -118,7 +119,7 @@ export default function ChatbotsList() {
                       {bot.created_at ? new Date(bot.created_at).toLocaleDateString() : '—'}
                     </td>
                     <td className="px-6 py-4 text-sm">
-                      <a href={`/dashboard/chatbots/${bot.id}`} className="text-blue-600 hover:text-blue-900 mr-3">Edit</a>
+                      <Link href={`/dashboard/chatbots/${bot.id}`} className="text-blue-600 hover:text-blue-900 mr-3">Edit</Link>
                       <button
                         onClick={() => setPendingDelete(bot)}
                         className="text-red-600 hover:text-red-900"

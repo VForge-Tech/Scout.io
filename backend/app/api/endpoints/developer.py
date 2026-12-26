@@ -1,6 +1,6 @@
 import time
 from uuid import UUID
-from typing import Optional
+from typing import Literal, Optional
 from urllib.parse import unquote
 
 import httpx
@@ -94,8 +94,9 @@ def revoke_api_key(
 
 @router.get("/widget-snippet")
 def get_widget_snippet(
-    chatbot_id: str | None = None,
-    theme: str | None = None,
+    request: Request,
+    chatbot_id: UUID | None = None,
+    theme: Literal["light", "dark"] = "light",
     db: Session = Depends(get_db_with_org),
     user: User = Depends(get_current_user),
 ):
@@ -114,22 +115,22 @@ def get_widget_snippet(
                 detail="Chatbot not found",
             )
 
-    api_url = get_settings().app_name
-    theme_config = theme or "light"
+    settings = get_settings()
+    api_url = (settings.public_api_url or str(request.base_url)).rstrip("/")
 
     snippet = f"""<!-- Scout.io Chat Widget -->
-<script src="https://cdn.scout.io/widget/v1/scout-widget.js" defer></script>
+<script src="{settings.widget_script_url}" defer></script>
 <script>
   window.addEventListener('load', function() {{
     ScoutWidget.init({{
       chatbotId: '{chatbot_id or "YOUR_CHATBOT_ID"}',
       apiUrl: '{api_url}',
-      theme: '{theme_config}'
+      theme: '{theme}'
     }});
   }});
 </script>"""
 
-    return {"snippet": snippet, "chatbot_id": chatbot_id, "theme": theme_config}
+    return {"snippet": snippet, "chatbot_id": chatbot_id, "theme": theme}
 
 
 # =============================================================================

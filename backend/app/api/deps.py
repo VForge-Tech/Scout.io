@@ -5,6 +5,7 @@ from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import APIKeyHeader, HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session, joinedload
 
+from app.core.demo import check_request
 from app.core.security import decode_token
 from app.core.security.api_key_auth import API_KEY_PREFIX, authenticate_api_key
 from app.db.session import bind_organization, bind_platform, get_db, get_db_for_admin
@@ -69,6 +70,7 @@ def get_current_user(
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN, detail="This organization is suspended"
         )
+    check_request(request, user, bearer)
     return user
 
 

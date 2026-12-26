@@ -142,6 +142,44 @@ Grafana is available at `http://<host>:3001` (default admin/admin — change via
 `GRAFANA_ADMIN_USER` / `GRAFANA_ADMIN_PASSWORD`). Prometheus: `:9090`, Loki:
 `:3100`, Alertmanager: `:9093`.
 
+## Public demo on Render
+
+`render.yaml` describes one web service without a worker. A visitor enters it from
+the start page without an account and sees an invented shop
+(`backend/demo/`, seeded when the API starts). `backend/app/core/demo.py` lists
+everything a visitor may do; the server refuses the rest.
+
+1. Create a PostgreSQL database with pgvector (for example Neon, Singapore) and a
+   Redis database (for example Upstash, Singapore). Use the direct address of the
+   database, not a pooled one.
+2. Create a Gemini API key. Without billing attached, its free quota is a second
+   ceiling next to `AI_DAILY_BUDGET_USD`.
+3. In Render choose New, Blueprint, this repository, and enter the four values it
+   asks for:
+   - `MIGRATION_DATABASE_URL`: the owner role the database provider gave you.
+   - `DATABASE_URL`: the same address with the user `scout_app` and a new password.
+     The first start creates that role.
+   - `REDIS_URL`: starts with `rediss://`.
+   - `GEMINI_API_KEY`.
+4. When `/health/ready` answers, check the caller's address. Render does not
+   document its proxies, so `TRUSTED_PROXY_COUNT` has to be tried:
+   - From one computer, more than 20 sign-ins must end in 429 even with an invented
+     header:
+     `for i in $(seq 25); do curl -s -o /dev/null -w '%{http_code} ' -X POST -H "X-Forwarded-For: 203.0.113.$i" https://YOUR-SERVICE.onrender.com/api/v1/auth/demo; done`.
+     If all give 200, the number is too high.
+   - Right after that, open the demo from a phone on mobile data. If it is refused
+     too, all visitors share one address: raise the number by one and repeat both.
+5. In the GitHub repository set the secret `NEXT_PUBLIC_API_URL` to the service's
+   address and the variable `DEMO_ENABLED` to `true`, then run the "Deploy Frontend"
+   workflow. Until then the start page says that no demo is running.
+6. Open the start page and the sample shop on a phone, and ask the questions shown.
+
+To stop the demo, set `DEMO_ENABLED` to `false` in both places. To stop only the
+answers, set `AI_DAILY_BUDGET_USD` to `0`.
+
+A public installation keeps `/docs` open and `/metrics` closed. Redis or the
+database being down stops answers; it never lifts the limit.
+
 ## Operational notes
 
 - **Profiles**: qdrant, ollama, reranker, and the observability/backup services

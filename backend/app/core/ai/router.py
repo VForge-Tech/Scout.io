@@ -1,9 +1,10 @@
 import logging
-import asyncio
+from types import SimpleNamespace
 
 import litellm
 from litellm import completion as litellm_completion
 
+from app.core.ai.budget import reserve
 from app.core.ai.config import get_fallback_chain, get_model_config
 from app.core.config import get_settings
 from app.core.metrics import LLM_FALLBACK_TRIGGERS
@@ -45,7 +46,9 @@ class AIRouter:
         # Some current models refuse any temperature but their default.
         options = {} if temperature is None else {"temperature": temperature}
 
+        prompt = [m.get("content") or "" for m in messages]
         for model in fallback_models:
+            budget = reserve(model, prompt, max_tokens or self.max_tokens)
             try:
                 response = litellm_completion(
                     model=model,
@@ -55,6 +58,7 @@ class AIRouter:
                     stream=stream,
                     timeout=LLM_TIMEOUT,
                 )
+                budget.settle(getattr(response, "usage", None))
                 if stream:
                     content = self._handle_stream(response)
                     if content:
@@ -65,6 +69,7 @@ class AIRouter:
                     self.last_usage = self._capture_usage(model, messages, content, response)
                     return content
             except Exception as e:
+                budget.failed(e)
                 logger.warning("Model %s failed: %s, trying fallback", model, e)
                 LLM_FALLBACK_TRIGGERS.labels(
                     primary_model=self.primary_model, fallback_model=model
@@ -104,7 +109,9 @@ class AIRouter:
         # Some current models refuse any temperature but their default.
         options = {} if temperature is None else {"temperature": temperature}
 
+        prompt = [m.get("content") or "" for m in messages]
         for model in fallback_models:
+            budget = reserve(model, prompt, max_tokens or self.max_tokens)
             try:
                 response = litellm_completion(
                     model=model,
@@ -112,9 +119,11 @@ class AIRouter:
                     max_tokens=max_tokens or self.max_tokens,
                     **options,
                     stream=True,
+                    stream_options={"include_usage": True},
                     timeout=LLM_TIMEOUT,
                 )
             except Exception as e:
+                budget.failed(e)
                 logger.warning("Model %s failed to start streaming: %s, trying fallback", model, e)
                 LLM_FALLBACK_TRIGGERS.labels(
                     primary_model=self.primary_model, fallback_model=model
@@ -122,8 +131,10 @@ class AIRouter:
                 continue
 
             chunks: list[str] = []
+            reported = None  # the last chunk carries the token counts
             try:
                 for chunk in response:
+                    reported = getattr(chunk, "usage", None) or reported
                     choices = getattr(chunk, "choices", None) or []
                     if not choices:
                         continue
@@ -140,9 +151,12 @@ class AIRouter:
                 self.last_stream_error = True
                 return
 
+            budget.settle(reported)
             content = "".join(chunks)
             if content:
-                self.last_usage = self._capture_usage(model, messages, content, response)
+                self.last_usage = self._capture_usage(
+                    model, messages, content, SimpleNamespace(usage=reported)
+                )
                 return
 
         yield self._graceful_error_response()
