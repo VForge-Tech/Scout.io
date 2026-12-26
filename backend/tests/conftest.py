@@ -72,11 +72,15 @@ def setup_db():
     Base.metadata.drop_all(bind=engine)
 
 
+CHEAP_HASH = bcrypt.hashpw(b"nobody", bcrypt.gensalt(4)).decode()
+
+
 @pytest.fixture(autouse=True)
 def cheap_bcrypt(monkeypatch):
     """Cost 4 instead of 12: hashing dominated the run time of the suite."""
     real = bcrypt.gensalt
     monkeypatch.setattr("bcrypt.gensalt", lambda rounds=12, prefix=b"2b": real(4, prefix))
+    monkeypatch.setattr("app.core.security.auth._NOBODY_BCRYPT", CHEAP_HASH)
 
 
 @pytest.fixture(autouse=True)

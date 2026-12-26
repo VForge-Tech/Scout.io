@@ -1,17 +1,17 @@
 import DashboardLayout from '../../components/DashboardLayout';
+import Policies from '../../components/Policies';
+import { Loaded, PageHeader } from '../../components/ui';
+import { api } from '../../lib/api';
+import { useLoad } from '../../lib/hooks';
 
 export default function DashboardPolicies() {
+  const sources = useLoad(() => api.getAll<{ id: string; source_type: string; uri: string }>('/knowledge-sources'));
   return (
     <DashboardLayout>
-      <div className="flex justify-between items-center mb-6">
-        <h2 className="text-2xl font-bold text-gray-900">Policies</h2>
-        <button className="px-4 py-2 bg-blue-600 text-white rounded-md text-sm">
-          Create Policy
-        </button>
-      </div>
-      <div className="bg-white rounded-lg shadow">
-        <p className="p-8 text-center text-gray-500">Policies management coming soon</p>
-      </div>
+      <PageHeader title="Policies" note="These apply to every chatbot. Policies for a single chatbot are on its own page." />
+      <Loaded load={sources}>
+        {(rows) => <Policies path="/policies" sources={rows} title="Organization policies" />}
+      </Loaded>
     </DashboardLayout>
   );
 }

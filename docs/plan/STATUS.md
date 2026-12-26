@@ -18,24 +18,26 @@ Last updated: 2026-12-26.
 Not tested at the baseline: Docker images and compose files, real model calls,
 load, backup and restore.
 
-## Latest full run (phase 3 branch, same machine)
+## Latest full run (phase 6 branch, same machine)
 
 | Check | Result |
 |---|---|
-| Backend tests (SQLite, in-memory Redis and Qdrant) | 519 passed in 45 s with 7 workers |
-| Backend tests (PostgreSQL 16.2, pgvector 0.6.2, application role) | 42 passed, and 2 more with a broker |
-| Frontend | 17 passed; type check and build pass |
+| Backend tests (SQLite, in-memory Redis and Qdrant) | 542 passed in 54 s with 7 workers |
+| Backend tests (PostgreSQL 16.2, pgvector 0.6.2, application role) | 42 passed; 2 skipped because they need a broker |
+| Frontend | 16 passed; type check and build pass |
+| Every page in a browser (Edge, invented API) | 75 passed in 51 s |
+| Built dashboard against a real API and worker on PostgreSQL | One pass by script: sign-up, chatbot, source indexed, undo, policies, playground, team, API key, renewed token, logout, sign-in. Model replies were canned |
 | Widget (unchanged since phase 4) | 10 passed; type check and build pass |
 | Load, 40 users (phase 2; not repeated) | [Before and after](../operations/monitoring-observability.md#results-data-path-2026-12-26) |
-| Built dashboard in a browser, against the seeded database | Sign-in, knowledge sources and analytics load; no console errors |
 
 Phase 1 also ran a real server by hand; see its rows below.
 
 Not tested: running the compose files or the published images, any real
 model or embedding call, MySQL sources, the hosted API, backup and restore, the
-changed platform admin pages in a browser.
+platform admin pages against a real API.
 
-Before the next deployment: set `RABBITMQ_PASSWORD` (or keep Redis as broker), start
+Before the next deployment: run a worker, or deleted things stay hidden and are never removed. A release
+before phase 6 cannot check an Argon2id password, so going back locks out whoever signed in since. Also set `RABBITMQ_PASSWORD` (or keep Redis as broker), start
 with `--remove-orphans`, let organizations create webhook secrets, sync every knowledge source again (chunk ids and the
 embedding model changed), and read "Two database roles" in the
 [system architecture](../architecture/system-architecture.md).
@@ -81,15 +83,15 @@ embedding model changed), and read "Two database roles" in the
 
 | Id | Checkpoint | State | Acceptance | Commit | Evidence |
 |---|---|---|---|---|---|
-| 3.1 | One Celery app, named queues, daily jobs without beat | done | Every worker knows every task; analytics run daily | this branch | `test_jobs.py`; a real worker lists them. Before, daily analytics never ran |
-| 3.2 | Jobs table: outbox, claims, retries, dead letters | done | Broker down, message lost or repeated, claim lost: each ends in one result | this branch | `test_jobs.py`; `tests/postgres/test_jobs.py` with 4 relays and 8 workers at once |
-| 3.3 | Kill a worker mid-task | doing | No loss, no duplicate, on RabbitMQ and Redis | this branch | `tests/postgres/test_worker.py`: 5 sources, worker killed during a download; each indexed once, each announced once. Run here with an in-memory Redis stand-in. CI runs it on RabbitMQ 4.1 and Redis 7; that has not happened yet |
-| 3.4 | Signed outgoing webhooks | done | Signature verifies; same id on retry; attempts visible | this branch | `test_jobs.py`. Creating a webhook through the API used to answer 500 |
-| 3.5 | Syncs: one per source, two per organization, reason shown | done | A second request does not queue again | this branch | `test_jobs.py`. API change: 409 while a sync is running |
-| 3.6 | Dashboard starts the sync | done | A source added in the dashboard is indexed | this branch | `sources.test.ts`. Before, it stayed "Pending" and offered no button. Not tried in a browser |
-| 3.7 | Razorpay: signature, repeats, order, add-ons | done | The SDK accepts the same signature; an unknown result makes one add-on | this branch | `test_billing.py`, `test_usage_billing.py`. No call to Razorpay was made |
-| 3.8 | `Idempotency-Key` | done | Five copies at once make one row | this branch | `test_jobs.py`, `tests/postgres/test_jobs.py`. The SDKs and the dashboard do not send it yet |
-| 3.9 | RabbitMQ in the compose files, alerts | doing | Files validate; stack runs | this branch | Parsed as YAML only; CI validates them. Never started |
+| 3.1 | One Celery app, named queues, daily jobs without beat | done | Every worker knows every task; analytics run daily | `5bb0191` | `test_jobs.py`; a real worker lists them. Before, daily analytics never ran |
+| 3.2 | Jobs table: outbox, claims, retries, dead letters | done | Broker down, message lost or repeated, claim lost: each ends in one result | `5bb0191` | `test_jobs.py`; `tests/postgres/test_jobs.py` with 4 relays and 8 workers at once |
+| 3.3 | Kill a worker mid-task | done | No loss, no duplicate, on RabbitMQ and Redis | `5bb0191` | `tests/postgres/test_worker.py`: 5 sources, worker killed during a download; each indexed once, each announced once. CI runs it on RabbitMQ 4.1 and Redis 7 and it passed on pull request 21 |
+| 3.4 | Signed outgoing webhooks | done | Signature verifies; same id on retry; attempts visible | `5bb0191` | `test_jobs.py`. Creating a webhook through the API used to answer 500 |
+| 3.5 | Syncs: one per source, two per organization, reason shown | done | A second request does not queue again | `5bb0191` | `test_jobs.py`. API change: 409 while a sync is running |
+| 3.6 | Dashboard starts the sync | done | A source added in the dashboard is indexed | `5bb0191` | `sources.test.ts`. Before, it stayed "Pending" and offered no button. Not tried in a browser |
+| 3.7 | Razorpay: signature, repeats, order, add-ons | done | The SDK accepts the same signature; an unknown result makes one add-on | `5bb0191` | `test_billing.py`, `test_usage_billing.py`. No call to Razorpay was made |
+| 3.8 | `Idempotency-Key` | done | Five copies at once make one row | `5bb0191` | `test_jobs.py`, `tests/postgres/test_jobs.py`. The dashboard sends it since phase 6, the SDKs do not |
+| 3.9 | RabbitMQ in the compose files, alerts | done | Files validate; stack runs | `5bb0191` | CI validates the files, and the worker test uses RabbitMQ. The compose stack itself was never started |
 
 Export of data and deletion by `customer_id` moved to phase 7. `domain/event_bus.py`
 is still unused; removing it needs the owner's yes.
@@ -124,7 +126,22 @@ Merged as `337190d`, before phase 3.
 | 5.8 | Answers from real models | blocked | `scripts/evaluate.py --answers` | | Needs a provider key |
 | 5.9 | Follow-up questions rewritten before the search | todo | Better on the evaluation set ([0009](../decisions/0009-agent-orchestration.md)) | | Needs 5.8 to judge |
 
-Phases 6 and 7 are described in [README.md](README.md#phases); their checkpoints
+## Phase 6: frontend
+
+| Id | Checkpoint | State | Acceptance | Commit | Evidence |
+|---|---|---|---|---|---|
+| 6.1 | Undo for chatbots, sources and policies | done | Hidden at once, back within ten minutes, then removed with its vectors | `af80c69` | `test_undo.py`, `use.spec.ts`, and by script against a real worker. A deleted chatbot used to leave its vectors behind |
+| 6.2 | Argon2id, sign-in sessions that can be ended | done | Logout ends the refresh token; a second use ends the session | `af80c69` | `test_user_sessions.py`. An access token still works for up to 30 minutes after logout |
+| 6.3 | Shared shell, dialog, messages, fields, states, dark theme | done | No page without a waiting, failed and empty state | this commit | `pages.spec.ts` for 10 dashboard and 6 admin pages; the developer pages use the same parts but have no failure test. A failed list used to look empty |
+| 6.4 | Accessibility and layout | done | axe and keyboard checks pass in CI | this commit | Before: faults on all 26 pages (118 elements), layout shift up to 0.134. After: none in either theme, at most 0.018 (Edge, 1280 by 900, replies after 300 ms). No screen reader and no Safari or Firefox was used |
+| 6.5 | Sessions in the dashboard | done | An expired token is renewed once for all requests and tabs; a wrong password is an ordinary error | this commit | `use.spec.ts`; several tabs at once were not tried. Before, everybody was signed out after 30 minutes, and by a wrong password in the two-factor form |
+| 6.6 | Pages that did nothing | done | Policies, team, turning two-factor off and new recovery codes work | this commit | `use.spec.ts`. Inviting is hidden, because the API has no invitation |
+| 6.7 | Billing page cannot start a second subscription | done | With a subscription, or when it cannot be loaded, no checkout | this commit | `use.spec.ts`. The API itself still allows it |
+| 6.8 | Cookie sessions and CSRF | blocked | [Decision 0008](../decisions/0008-browser-sessions.md) | | Needs a domain |
+
+Debounced search and optimistic updates stay "later" in the gap analysis.
+
+Phase 7 is described in [README.md](README.md#phases); its checkpoints
 are added here when the phase starts.
 
 ## Waiting for the owner

@@ -154,6 +154,9 @@ class KnowledgeEngine:
         policies: list[Policy],
     ) -> list[dict]:
         for policy in policies:
+            if policy.policy_type == "deleted_sources":
+                hidden = policy.rules["source_ids"]
+                results = [r for r in results if r["source_id"] not in hidden]
             if policy.policy_type == "source_filter" and policy.rules:
                 allowed_sources = policy.rules.get("allowed_source_ids", [])
                 if allowed_sources:

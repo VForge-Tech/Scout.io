@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { api, fetchArray, extractApiError } from '../src/lib/api';
+import { api, Once } from '../src/lib/api';
+import { asApiError, toApiError } from '../src/lib/errors';
+import { nextPage } from '../src/lib/session';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -15,31 +17,41 @@ describe('api client smoke tests', () => {
     expect(api.upload).toBeTypeOf('function');
   });
 
-  it('fetchArray returns [] on request failure instead of throwing', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 500, statusText: 'boom', json: async () => ({ detail: 'boom' }) }));
-    const result = await fetchArray('/chatbots');
-    expect(result).toEqual([]);
+  it('names the fields that the API refused', () => {
+    const detail = [
+      { loc: ['body', 'config', 'query'], msg: 'Field required' },
+      { loc: ['body'], msg: 'Value error, Too much at once' },
+    ];
+    const error = toApiError(422, 'Unprocessable', JSON.stringify({ detail }));
+    expect(error.fields).toEqual({ 'config.query': 'Field required' });
+    expect(error.message).toBe('Too much at once; config.query: Field required');
   });
 
-  it('fetchArray returns the array on success', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true,
-      headers: new Headers(), status: 200, json: async () => [{ id: 'cb_1' }] }));
-    const result = await fetchArray('/chatbots');
-    expect(result).toEqual([{ id: 'cb_1' }]);
+  it('has words for answers that are not JSON and for a missing connection', () => {
+    expect(toApiError(409, 'Conflict', '{"detail":"Email already registered"}').message).toBe('Email already registered');
+    expect(toApiError(500, 'Server Error', 'Internal Server Error').message).toBe('Internal Server Error');
+    expect(toApiError(502, 'Bad Gateway', '<html>nginx</html>').message).toBe('Request failed (502 Bad Gateway)');
+    expect(toApiError(500, 'Server Error', '').message).toBe('Request failed (500 Server Error)');
+    expect(asApiError(new TypeError('Failed to fetch')).message).toContain('cannot be reached');
   });
 
-  it('extractApiError returns detail from JSON error bodies', async () => {
-    const res = { ok: false, status: 409, text: async () => JSON.stringify({ detail: 'Email already registered' }) } as Response;
-    expect(await extractApiError(res)).toBe('Email already registered');
+  it('goes on only to pages of this site', () => {
+    expect(nextPage('/dashboard/team')).toBe('/dashboard/team');
+    for (const bad of ['//evil.example', '/\\evil.example', 'https://evil.example', undefined]) {
+      expect(nextPage(bad)).toBe('/dashboard');
+    }
   });
 
-  it('extractApiError returns raw text for non-JSON bodies', async () => {
-    const res = { ok: false, status: 500, text: async () => 'Internal Server Error' } as Response;
-    expect(await extractApiError(res)).toBe('Internal Server Error');
-  });
-
-  it('extractApiError returns a fallback when the body is empty', async () => {
-    const res = { ok: false, status: 500, statusText: 'boom', text: async () => '' } as Response;
-    expect(await extractApiError(res)).toBe('Request failed (500 boom)');
+  it('uses a new key for new content and after an answer', async () => {
+    const post = vi.spyOn(api, 'post').mockRejectedValueOnce(new Error('lost')).mockResolvedValue({});
+    const once = new Once();
+    await expect(once.post('/a', { x: 1 })).rejects.toThrow('lost');
+    await once.post('/a', { x: 1 });
+    await once.post('/a', { x: 1 });
+    await once.post('/a', { x: 2 });
+    const keys = post.mock.calls.map(([, , key]) => key);
+    expect(keys[0]).toBe(keys[1]);
+    expect(new Set(keys).size).toBe(3);
+    post.mockRestore();
   });
 });

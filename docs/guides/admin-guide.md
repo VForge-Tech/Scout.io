@@ -59,6 +59,11 @@ All endpoints are under `/api/v1/admin`, platform-admin only.
 - **Delete** an org via `DELETE /api/v1/admin/organizations/{org_id}`. For a
   full permanent purge of the org's data, use **offboarding** below.
 
+## Deleted chatbots, sources and policies
+
+They are hidden at once and removed by a job ten minutes later, so a worker must run.
+Until then they can be restored, and their text is still in the database and the index.
+
 ## Offboarding (permanent data deletion)
 
 Offboarding is the compliant path for deleting a customer's data. It is a

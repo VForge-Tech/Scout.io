@@ -17,6 +17,11 @@ Do not keep a transaction open across a model call, a download or a vector searc
 call `release_connection(db, ...)` first and copy the ids you need.
 `tests/postgres/test_data_path.py` checks the chat routes.
 
+Chatbots, sources and policies are deleted with `delete()` in `core/trash.py`: the row
+gets a `deletion_id` and every query stops seeing it, and a job removes it ten minutes
+later. Code that needs such rows uses `show_deleted(session)`. A new way to search must
+apply `deleted_sources()`, because the content stays in the index until the job has run.
+
 Lists take `page: Page = Depends()` from `app/api/pagination.py`. The body is an
 array and `X-Next-Cursor` names the next page. Store a message only after
 `take_message` or `count_message`, which keep the monthly quota.
@@ -31,6 +36,13 @@ application role's grants. A new tenant table needs both policies and `FORCE`;
 `/api/v1/auth/{login,demo,register,refresh,logout,mfa/verify-login}`,
 `/api/v1/widget/sessions`, `/api/v1/webhooks/razorpay` (signature checked).
 `tests/test_route_auth.py` fails when another one appears.
+
+## Signing in
+
+`core/security/sessions.py` keeps one row per sign-in. A refresh token works once; used
+again after 30 seconds it ends the session. An access token is not looked up, so it stays
+valid for up to 30 minutes after logout. Passwords are Argon2id; a bcrypt hash is replaced
+when its owner signs in.
 
 ## Model calls and the demo
 

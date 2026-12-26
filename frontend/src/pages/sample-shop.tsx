@@ -40,12 +40,11 @@ export default function SampleShop() {
     <>
       <Head>
         <title>Fernhill Outdoor (sample shop)</title>
-        <meta name="viewport" content="width=device-width, initial-scale=1" />
       </Head>
-      <div className="bg-amber-100 text-amber-900 text-sm px-4 py-2 text-center">
+      <aside aria-label="About this page" className="bg-amber-100 text-amber-900 text-sm px-4 py-2 text-center">
         This shop is invented. The page shows the Scout.io chat widget on a customer&apos;s site.{' '}
         <Link href="/" className="underline">Back to Scout.io</Link>
-      </div>
+      </aside>
       <main className="min-h-screen bg-green-50 px-4 py-12">
         <div className="max-w-2xl mx-auto">
           <h1 className="text-3xl font-bold text-green-900">Fernhill Outdoor</h1>

@@ -58,15 +58,15 @@ These are not on any checklist and matter more than most items that are.
 
 | Item | Current state and evidence | Verdict | Reason | Phase |
 |---|---|---|---|---|
-| Dark mode | Dashboard: none. Widget: has a theme | add | Colour variables already exist in `globals.css` | 6 |
-| Toasts | None; results appear inline or not at all | add | One small provider, announced to screen readers | 6 |
-| Clear form errors | `extractApiError` joins validation messages into one line; `.input-error` exists but pages do not map fields | improve | Show the message next to the field | 6 |
-| Undo | None; two native `confirm()` calls and a modal | add | For removing sources, policies and chatbots: soft delete with a short window. Not for offboarding | 6 |
-| Skeleton loaders | Text such as "Loading..." | add | Lists and dashboard cards | 6 |
+| Dark mode | Dashboard: none. Widget: has a theme | add | Colour variables already exist in `globals.css`. **Done: follows the system, or chosen per browser** | 6 |
+| Toasts | None; results appear inline or not at all | add | One small provider, announced to screen readers. **Done, read out by screen readers** | 6 |
+| Clear form errors | `extractApiError` joins validation messages into one line; `.input-error` exists but pages do not map fields | improve | Show the message next to the field. **Done: at the field, which gets the focus** | 6 |
+| Undo | None; two native `confirm()` calls and a modal | add | For removing sources, policies and chatbots: soft delete with a short window. Not for offboarding. **Done for sources, policies and chatbots, ten minutes** | 6 |
+| Skeleton loaders | Text such as "Loading..." | add | Lists and dashboard cards. **Done on every page that loads something** | 6 |
 | Optimistic UI | None | later | Worth it for renames and toggles. Never for billing or deletion | 6 |
-| No layout shift | Not measured | improve | Measure first; reserve space with skeletons | 6 |
-| Responsive layouts | 37 breakpoint classes over 26 pages; the sidebar does not collapse | improve | Recruiters may open the demo on a phone | 4 (demo pages), 6 |
-| Empty states | Present on several lists. The Team and Policies pages say "coming soon", and Invite does nothing | improve | Add the next action; remove dead buttons | 6 |
+| No layout shift | Not measured | improve | Measure first; reserve space with skeletons. **Done: highest score 0.134 before, 0.018 after** | 6 |
+| Responsive layouts | 37 breakpoint classes over 26 pages; the sidebar does not collapse | improve | Recruiters may open the demo on a phone. **Done: no page scrolls sideways at 360 px** | 4 (demo pages), 6 |
+| Empty states | Present on several lists. The Team and Policies pages say "coming soon", and Invite does nothing | improve | Add the next action; remove dead buttons. **Done. Policies works, Team lists the members, the invite button is gone** | 6 |
 | Page transitions | Fade-in on some cards | not suitable | Low value and works against reduced-motion. Keep what exists and honour `prefers-reduced-motion` | - |
 
 ## Secure
@@ -78,12 +78,12 @@ These are not on any checklist and matter more than most items that are.
 | Row-level security | Migration 0006 enables it; run: not forced on any table. `usage_billing_records`, `organizations` and `knowledge_vectors` have none. Compose connects as a superuser. Context is lost at the first commit. `get_db` exposes `org_id` as a query parameter on 73 operations (run) | improve | [Decision 0003](../decisions/0003-row-level-security.md) | 1 |
 | Webhook signatures | Razorpay: HMAC over the raw body, constant-time, but compared as base64 while Razorpay sends hex, so every real event would have been refused. Outgoing: no secret is ever generated and there is no delivery code, although the docs describe it | improve, add | Sign with a timestamp when delivery is built | 3, done |
 | Dependency updates | None. Run: `npm audit` reports 1 critical and 3 high in frontend runtime packages, including `next` | add | Dependabot, audit in CI, locked Python versions | 1 |
-| Argon2id with rehash on login | bcrypt, cost 12 | add | Also removes bcrypt's 72-byte limit; rehash after a successful login | 6 |
+| Argon2id with rehash on login | bcrypt, cost 12 | add | Also removes bcrypt's 72-byte limit; rehash after a successful login. **Done** | 6 |
 | Server-side API keys | Provider keys stay on the server. Tenant keys are created and hashed but no route accepts them (run: 401). The lookup would run bcrypt on every active key and ignores `expires_at` | improve | [Decision 0005](../decisions/0005-api-key-hashing.md) | 1 |
 | RBAC | Only `platform_admin` is enforced. Run: a `member` can delete a chatbot; billing is open to members too (read). No way to invite a user. Suspending an organization stores a flag nothing reads | improve | Permission table by role; needs a product decision on what members may do | 2 |
 | SQL injection prevention | ORM and bound parameters throughout; table names in offboarding are constants | have | The SQL connector is a separate risk, below | - |
 | Rate limiting | `slowapi`, in process memory. Register 10/min, widget messages per organization. None on login, widget session creation or MFA; run: 40 failed logins all gave 401. `rate_limit_per_ip` is never used | improve | Redis storage; per account and per address; trusted proxy setting, or all users share the proxy's address | 1 |
-| Secure cookies | Access and refresh tokens in `localStorage`; logout does not revoke | add | Needs the dashboard and API on one site, so it waits for a domain: [decision 0008](../decisions/0008-browser-sessions.md) | 6 |
+| Secure cookies | Access and refresh tokens in `localStorage`; logout does not revoke | add | Needs the dashboard and API on one site, so it waits for a domain: [decision 0008](../decisions/0008-browser-sessions.md). **Partly: logout and rotation work on the server; the cookie waits for a domain** | 6 |
 | Outbound requests | Website, API and Git connectors fetch any URL, private addresses included; `httpx` follows no redirects by default | add | [Decision 0007](../decisions/0007-outbound-requests.md) | 1 |
 | SQL connector | Runs a tenant's query on a tenant's URI with any SQLAlchemy driver, including `sqlite:///` paths on the worker, with `" LIMIT n"` appended as text | improve | Allow only PostgreSQL and MySQL drivers, public hosts, read-only transaction, row and time caps | 1 |
 
@@ -133,7 +133,7 @@ These are not on any checklist and matter more than most items that are.
 | Restore drills | A restore script exists; no drill recorded | add | Quarterly, with measured time | 7 |
 | Contracts | Both SDKs call routes that do not exist (`/widget/chatbots/{id}/messages`, `/retrieval/search`) with the API key as Bearer. Their tests mock HTTP | improve | Check in `openapi.json`; run SDK and widget tests against the real app | 2 |
 | RAG evaluation in CI | `scripts/eval_reranker.py` only. The "adversarial" tests assert on mocked replies | add | Small fixed question set: retrieval hit rate every pull request, model-graded nightly | 5 |
-| Accessibility | 1 `aria-` attribute in the dashboard | add | Labels, focus, contrast, axe in CI | 6 |
+| Accessibility | 1 `aria-` attribute in the dashboard | add | Labels, focus, contrast, axe in CI. **Done: axe finds nothing on 26 pages in both themes, checked in CI. No screen reader was used** | 6 |
 | Data export and deletion | Offboarding by a platform admin. No export, and no deletion for one end customer | improve | Export as an async job; delete by `customer_id` | 7 (moved from 3) |
 | Retired model names | `gemini-1.5-flash`, `text-embedding-004`, `claude-3-haiku-20240307` and `gpt-3.5-turbo` are shut down; `gpt-4o` and `gpt-4o-mini` stop on 2027-01-14 ([Google](https://ai.google.dev/gemini-api/docs/deprecations), [Anthropic](https://platform.claude.com/docs/en/about-claude/model-deprecations), [OpenAI](https://developers.openai.com/api/docs/deprecations)) | improve | Every model in `render.yaml` is gone | 1 |
 | Kafka, Kubernetes, multi-region | None | not suitable | No load that needs them: [0001](../decisions/0001-modular-monolith.md), [0002](../decisions/0002-message-broker.md) | - |

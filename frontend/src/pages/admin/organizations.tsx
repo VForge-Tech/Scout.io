@@ -1,97 +1,76 @@
-import { useCallback, useEffect, useState } from 'react';
-import { fetchArray, api } from '../../lib/api';
-import { usePolling } from '../../lib/usePolling';
+import { useState } from 'react';
 import AdminLayout from '../../components/AdminLayout';
+import Dialog from '../../components/Dialog';
+import { useToast } from '../../components/Toasts';
+import { Badge, date, Loaded, Notice, PageHeader, Table } from '../../components/ui';
+import { api } from '../../lib/api';
+import { useLoad, useSubmit } from '../../lib/hooks';
+
+interface Organization {
+  id: string;
+  name: string;
+  created_at: string;
+  suspended_at: string | null;
+}
 
 export default function AdminOrganizations() {
-  const [orgs, setOrgs] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [mounted, setMounted] = useState(false);
-
-  useEffect(() => {
-    setMounted(true);
-  }, []);
-
-  const fetchOrgs = useCallback(async () => {
-    if (!mounted) return;
-    try {
-      setError(null);
-      const data = await fetchArray<any>('/admin/organizations');
-      setOrgs(data);
-    } catch (e: any) {
-      setError(e.message);
-    }
-  }, [mounted]);
-
-  useEffect(() => {
-    if (!mounted) return;
-    let cancelled = false;
-    (async () => {
-      try {
-        setLoading(true);
-        await fetchOrgs();
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
-    return () => { cancelled = true; };
-  }, [mounted, fetchOrgs]);
-
-  usePolling(fetchOrgs);
-
-  const setSuspended = async (id: string, suspended: boolean) => {
-    try {
-      await api.patch(`/admin/organizations/${id}`, { suspended });
-      await fetchOrgs();
-    } catch (e: any) {
-      setError(e.message);
-    }
-  };
-
+  const organizations = useLoad(() => api.getAll<Organization>('/admin/organizations'), [], 10_000);
+  const [changing, setChanging] = useState<Organization | null>(null);
   return (
     <AdminLayout>
-      <h2 className="text-2xl font-bold text-gray-900 mb-6">Organizations</h2>
-      {loading && <p className="text-gray-500">Loading...</p>}
-      {error && <p className="text-red-500 mb-4">{error}</p>}
-      {!loading && !error && (
-        <div className="bg-white rounded-lg shadow overflow-hidden">
-          <table className="min-w-full divide-y divide-gray-200">
-            <thead className="bg-gray-50">
-              <tr>
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Name</th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Created</th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="bg-white divide-y divide-gray-200">
-              {orgs.map((org: any) => (
+      <PageHeader title="Organizations" />
+      <Loaded load={organizations}>
+        {(rows) => (
+          <div className="card overflow-hidden">
+            <Table label="Organizations" head={['Name', 'Status', 'Created', 'Actions']}>
+              {rows.map((org) => (
                 <tr key={org.id}>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">
-                    {org.name}
-                    {org.suspended_at && <span className="ml-2 text-red-600">(suspended)</span>}
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
-                    {org.created_at ? new Date(org.created_at).toLocaleDateString() : '—'}
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm">
+                  <td className="font-medium text-gray-900">{org.name}</td>
+                  <td><Badge tone={org.suspended_at ? 'error' : 'success'}>{org.suspended_at ? 'Suspended' : 'Active'}</Badge></td>
+                  <td className="whitespace-nowrap">{date(org.created_at)}</td>
+                  <td>
                     <button
-                      onClick={() => setSuspended(org.id, !org.suspended_at)}
-                      className={
-                        org.suspended_at
-                          ? 'text-blue-600 hover:text-blue-900'
-                          : 'text-red-600 hover:text-red-900'
-                      }
+                      type="button"
+                      onClick={() => setChanging(org)}
+                      className={org.suspended_at ? 'link' : 'link-danger'}
+                      aria-label={`${org.suspended_at ? 'Lift suspension of' : 'Suspend'} ${org.name}`}
                     >
                       {org.suspended_at ? 'Lift suspension' : 'Suspend'}
                     </button>
                   </td>
                 </tr>
               ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+            </Table>
+          </div>
+        )}
+      </Loaded>
+      {changing && <Suspension organization={changing} onClose={() => setChanging(null)} onChanged={organizations.reload} />}
     </AdminLayout>
+  );
+}
+
+function Suspension({ organization, onClose, onChanged }: { organization: Organization; onClose: () => void; onChanged: () => void }) {
+  const toast = useToast();
+  const suspend = !organization.suspended_at;
+  const form = useSubmit(async () => {
+    await api.patch(`/admin/organizations/${organization.id}`, { suspended: suspend });
+    onChanged();
+    onClose();
+    toast(suspend ? `"${organization.name}" is suspended.` : `"${organization.name}" is active again.`);
+  });
+  const action = suspend ? 'Suspend' : 'Lift suspension';
+  return (
+    <Dialog title={suspend ? 'Suspend organization' : 'Lift suspension'} onClose={onClose}>
+      {form.error && <Notice>{form.error.message}</Notice>}
+      <p className="text-sm text-gray-600">
+        {suspend
+          ? `People in "${organization.name}" and their chatbots lose access until the suspension is lifted.`
+          : `"${organization.name}" and its chatbots work again at once.`}
+      </p>
+      <div className="mt-6 flex justify-end gap-3">
+        <button type="button" onClick={onClose} className="btn-secondary">Cancel</button>
+        <button type="button" onClick={() => form.submit()} disabled={form.busy} className={suspend ? 'btn-danger' : 'btn-primary'}>{action}</button>
+      </div>
+    </Dialog>
   );
 }

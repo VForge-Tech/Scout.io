@@ -26,7 +26,7 @@ export default function DemoButton() {
 
   return (
     <div>
-      <button onClick={open} disabled={state !== 'idle'} className="btn-primary px-6 py-3 text-lg disabled:opacity-60">
+      <button onClick={open} disabled={state !== 'idle'} className="btn-primary px-6 py-3 text-lg">
         {state === 'idle' ? 'Open the demo' : 'Opening the demo...'}
       </button>
       <div aria-live="polite" className="mt-3 text-sm min-h-[2.5rem]">

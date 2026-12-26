@@ -5,6 +5,7 @@ real. Model replies are canned: these tests show what the model is given, not
 how it behaves.
 """
 
+from datetime import datetime, timezone
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -15,8 +16,9 @@ from app.core.memory.session_memory import SessionMemory
 from app.core.config import get_settings
 from app.core.knowledge.engine import KnowledgeEngine
 from app.core.pipeline.response_pipeline import ResponsePipeline
-from app.models import Chatbot, KnowledgeSource, LLMUsage, Message
+from app.models import BackgroundJob, Chatbot, KnowledgeSource, LLMUsage, Message
 from app.tasks import embedding_tasks
+from tests.worker import work
 
 
 @pytest.fixture
@@ -195,6 +197,10 @@ def test_source_to_widget_answer_and_back(client, db, engine, model):
     assert db.query(LLMUsage).count() == 1
 
     assert client.delete(f"{base}/{source['id']}", headers=headers).status_code == 204
+    assert client.get(base, headers=headers).json() == []
+    db.query(BackgroundJob).update({"due_at": datetime.now(timezone.utc)})
+    db.commit()
+    assert work() == ["trash.remove done"]  # the time for undoing it is over
     assert db.query(KnowledgeSource).count() == 0
     assert _texts(engine, "refunds", str(db.query(Chatbot).one().organization_id)) == []
 

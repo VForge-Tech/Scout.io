@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_db_with_org, require_sign_in, user_answer_slot
 from app.api.pagination import Page
+from app.core import trash
 from app.core.config import get_settings
 from app.core.security.api_key_auth import PREFIX_LENGTH, generate_api_key, hash_api_key
 from app.db.session import release_connection
@@ -450,7 +451,7 @@ def test_chatbot_endpoint(
     policies = db.query(Policy).filter(
         Policy.organization_id == user.organization_id,
         (Policy.chatbot_id == chatbot.id) | (Policy.chatbot_id.is_(None))
-    ).all()
+    ).all() + trash.deleted_sources(db, user.organization_id)
     org_id, session_id = user.organization_id, session.id
     release_connection(db, chatbot, *policies)
 

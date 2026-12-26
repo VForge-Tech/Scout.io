@@ -1,4 +1,3 @@
-import logging
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -7,11 +6,9 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_user, get_db_with_org
 from app.api.idempotency import Once
 from app.api.pagination import Page
+from app.core import trash
 from app.core.billing.limits import assert_knowledge_source_limit
 from app.core.config import get_settings
-from app.core.knowledge.engine import KnowledgeEngine
-from app.core.memory.knowledge_memory import KnowledgeMemory
-from app.core.memory.optimization_memory import OptimizationMemory
 from app.models import BackgroundJob, Chatbot, KnowledgeSource, User
 from app.schemas.knowledge_source import (
     KnowledgeSourceCreate,
@@ -19,8 +16,6 @@ from app.schemas.knowledge_source import (
     KnowledgeSourceUpdate,
 )
 from app.tasks.embedding_tasks import request_sync
-
-logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["knowledge-sources"])
 
@@ -182,24 +177,32 @@ def delete_knowledge_source(
     db: Session = Depends(get_db_with_org),
     user: User = Depends(get_current_user),
 ):
+    """Delete a source. It leaves answers at once; ``restore`` works for ten minutes."""
     _get_chatbot(db, chatbot_id, user)
     # Locked, so that a sync that is ending waits and then sees the source is gone.
-    source = _get_source(db, source_id, user.organization_id, lock=True)
-    # Vectors first: if the store is down the source stays and can be deleted
-    # again, instead of leaving answers from a source nobody can see.
-    try:
-        KnowledgeEngine().delete_source_data(str(source.id))
-    except Exception as exc:
-        logger.exception("Could not delete the vectors of source %s", source_id)
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="The search index is unavailable. Try again shortly.",
-        ) from exc
-    KnowledgeMemory().purge_org(str(user.organization_id))
-    OptimizationMemory().invalidate_org_cache(str(user.organization_id))
-    db.delete(source)
+    trash.delete(db, _get_source(db, source_id, user.organization_id, lock=True))
     db.commit()
     return None
+
+
+@router.post(
+    "/chatbots/{chatbot_id}/knowledge-sources/{source_id}/restore",
+    response_model=KnowledgeSourceRead,
+)
+def restore_knowledge_source(
+    chatbot_id: UUID,
+    source_id: UUID,
+    db: Session = Depends(get_db_with_org),
+    user: User = Depends(get_current_user),
+):
+    """Bring back a source deleted in the last ten minutes."""
+    _get_chatbot(db, chatbot_id, user)
+    source = trash.find(db, "source", source_id, user.organization_id)
+    assert_knowledge_source_limit(db, user.organization)
+    trash.restore(db, source)
+    db.commit()
+    db.refresh(source)
+    return source
 
 
 @router.post(

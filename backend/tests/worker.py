@@ -6,6 +6,7 @@ from app.tasks import (  # noqa: F401  (they register the job kinds)
     billing_tasks,
     embedding_tasks,
     job_tasks,
+    trash_tasks,
     webhook_tasks,
 )
 

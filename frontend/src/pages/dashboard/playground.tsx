@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, streamRequest, SSEEvent } from '../../lib/api';
 import { DEMO_QUESTIONS } from '../../lib/demo';
+import { asApiError } from '../../lib/errors';
 import DashboardLayout from '../../components/DashboardLayout';
+import { Field, Notice, PageHeader } from '../../components/ui';
 
 interface PlaygroundChatbot {
   id: string;
@@ -31,8 +33,8 @@ export default function Playground() {
         if (cancelled) return;
         setChatbots(data);
         if (data.length > 0) setChatbotId((prev) => prev || data[0].id);
-      } catch (e: any) {
-        if (!cancelled) setError(e.message || 'Failed to load chatbots');
+      } catch (e) {
+        if (!cancelled) setError(asApiError(e).message);
       }
     })();
     return () => { cancelled = true; };
@@ -76,102 +78,71 @@ export default function Playground() {
         setError('The connection ended before the answer was complete.');
         dropEmptyReply();
       }
-    } catch (e: any) {
-      // fetch reports every network problem as a TypeError.
-      setError(
-        e instanceof TypeError
-          ? 'The server cannot be reached. Try again in a moment.'
-          : e.message || 'Failed to send message',
-      );
+    } catch (e) {
+      setError(asApiError(e).message);
       dropEmptyReply();
     } finally {
       setStreaming(false);
     }
   }, [chatbotId, input, streaming]);
 
-  const messagesEndRef = useAutoScroll(messages);
+  // Only the conversation scrolls; the page stays where the reader has it.
+  const log = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (log.current) log.current.scrollTop = log.current.scrollHeight;
+  }, [messages]);
+
+  const last = messages[messages.length - 1];
+  const suggestions = DEMO_QUESTIONS[chatbotId];
 
   return (
     <DashboardLayout>
       <div className="max-w-4xl">
-        <h2 className="text-2xl font-bold text-gray-900">Streaming Playground</h2>
-        <p className="text-sm text-gray-600 mt-1 mb-6">
-          Send a test message and watch the exact token-by-token behavior your end users
-          see in the widget — including time-to-first-token and total latency.
-        </p>
+        <PageHeader title="Playground" note="Ask a chatbot and see the answer arrive as it does in the widget, with the time it took." />
+        {error && <Notice>{error}</Notice>}
 
-        {error && <div className="bg-red-50 text-red-700 px-4 py-3 rounded mb-6">{error}</div>}
-
-        <div className="bg-white rounded-lg shadow p-6 mb-6">
-          <label className="block text-sm font-medium text-gray-700 mb-2">Chatbot</label>
-          <select
-            value={chatbotId}
-            onChange={(e) => setChatbotId(e.target.value)}
-            disabled={streaming}
-            className="w-full border rounded-md px-3 py-2"
-          >
-            {chatbots.length === 0 && <option value="">No chatbots yet</option>}
-            {chatbots.map((b) => (
-              <option key={b.id} value={b.id}>{b.name} ({b.behaviour})</option>
-            ))}
-          </select>
+        <div className="card mb-6 p-6">
+          <Field label="Chatbot">
+            {(props) => (
+              <select {...props} value={chatbotId} onChange={(e) => setChatbotId(e.target.value)} disabled={streaming}>
+                {chatbots.length === 0 && <option value="">No chatbots yet</option>}
+                {chatbots.map((bot) => <option key={bot.id} value={bot.id}>{bot.name} ({bot.behaviour})</option>)}
+              </select>
+            )}
+          </Field>
         </div>
 
-        <div className="bg-white rounded-lg shadow p-6 mb-6">
-          <div className="flex justify-between items-center mb-4">
-            <h3 className="text-lg font-medium text-gray-900">Conversation</h3>
-            {streaming && (
-              <span className="inline-flex items-center px-2 py-1 text-xs text-blue-700 bg-blue-50 rounded-full">
-                <span className="w-2 h-2 bg-blue-600 rounded-full mr-2 animate-pulse" />
-                Typing…
-              </span>
-            )}
-          </div>
-
-          <div className="border rounded-lg p-4 space-y-3 max-h-96 overflow-y-auto bg-gray-50">
-            {messages.length === 0 ? (
-              <p className="text-gray-400 text-sm text-center py-8">
-                Select a chatbot and send a message to begin
-              </p>
-            ) : (
-              messages.map((m, i) => (
-                <div key={i} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-                  <div
-                    className={`max-w-[80%] px-4 py-2 rounded-lg text-sm whitespace-pre-wrap ${
-                      m.role === 'user'
-                        ? 'bg-blue-600 text-white rounded-br-none'
-                        : 'bg-white border rounded-bl-none'
-                    }`}
-                  >
-                    {m.content || '…'}
-                  </div>
-                </div>
-              ))
-            )}
-            <div ref={messagesEndRef} />
-          </div>
-
-          {latency && !streaming && (
-            <div className="flex space-x-4 mt-4 text-sm">
-              <div className="px-3 py-2 bg-gray-100 rounded-md">
-                <span className="text-gray-500">Time to first token: </span>
-                <span className="font-semibold text-gray-900">{latency.ttft.toFixed(0)} ms</span>
+        <div className="card p-6">
+          <h2 className="section-title mb-4">Conversation</h2>
+          <div ref={log} tabIndex={0} role="region" aria-label="Conversation" className="h-96 space-y-3 overflow-y-auto rounded-lg border bg-gray-50 p-4">
+            {messages.length === 0 && <p className="py-8 text-center text-sm text-gray-600">Send a message to begin.</p>}
+            {messages.map((message, i) => (
+              <div key={i} className={`flex ${message.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+                <p className={`max-w-[80%] whitespace-pre-wrap break-words rounded-lg px-4 py-2 text-sm ${message.role === 'user' ? 'bg-amber-700 text-white' : 'border bg-white'}`}>
+                  <span className="sr-only">{message.role === 'user' ? 'You: ' : 'Answer: '}</span>
+                  {message.content || '...'}
+                </p>
               </div>
-              <div className="px-3 py-2 bg-gray-100 rounded-md">
-                <span className="text-gray-500">Total latency: </span>
-                <span className="font-semibold text-gray-900">{latency.total.toFixed(0)} ms</span>
-              </div>
-            </div>
-          )}
+            ))}
+          </div>
+          {/* Word by word would be unbearable to listen to, so the whole answer is read once. */}
+          <p role="status" className="sr-only">
+            {streaming ? 'The chatbot is answering.' : last?.role === 'assistant' ? last.content : ''}
+          </p>
+          <p className="mt-3 h-5 text-sm text-gray-600">
+            {streaming && 'Answering...'}
+            {latency && !streaming && `First word after ${latency.ttft.toFixed(0)} ms, complete after ${latency.total.toFixed(0)} ms.`}
+          </p>
 
-          {DEMO_QUESTIONS[chatbotId] && (
+          {suggestions && (
             <div className="mt-4 flex flex-wrap gap-2">
-              {DEMO_QUESTIONS[chatbotId].map((question) => (
+              {suggestions.map((question) => (
                 <button
                   key={question}
+                  type="button"
                   onClick={() => send(question)}
                   disabled={streaming}
-                  className="px-3 py-1.5 text-left text-sm rounded-full border border-amber-300 text-amber-800 bg-amber-50 hover:bg-amber-100 disabled:opacity-50"
+                  className="rounded-full border border-amber-300 bg-amber-50 px-3 py-1.5 text-left text-sm text-amber-800 hover:bg-amber-100 disabled:opacity-50"
                 >
                   {question}
                 </button>
@@ -179,39 +150,34 @@ export default function Playground() {
             </div>
           )}
 
-          <div className="mt-4 flex space-x-3">
-            <textarea
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey) {
-                  e.preventDefault();
-                  send();
-                }
-              }}
-              disabled={streaming || !chatbotId}
-              placeholder="Type a test message… (Enter to send)"
-              rows={2}
-              className="flex-1 border rounded-md px-3 py-2 disabled:opacity-50"
-            />
-            <button
-              onClick={() => send()}
-              disabled={streaming || !chatbotId || !input.trim()}
-              className="px-4 py-2 bg-blue-600 text-white rounded-md text-sm hover:bg-blue-700 disabled:opacity-50"
-            >
-              {streaming ? 'Streaming…' : 'Send'}
-            </button>
-          </div>
+          <form
+            className="mt-4 space-y-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              send();
+            }}
+          >
+            <Field label="Message" hint="Enter sends it, Shift and Enter starts a new line.">
+              {(props) => (
+                <textarea
+                  {...props}
+                  rows={2}
+                  maxLength={4000}
+                  value={input}
+                  onChange={(e) => setInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                      e.preventDefault();
+                      send();
+                    }
+                  }}
+                />
+              )}
+            </Field>
+            <button type="submit" disabled={streaming || !chatbotId || !input.trim()} className="btn-primary">Send</button>
+          </form>
         </div>
       </div>
     </DashboardLayout>
   );
-}
-
-function useAutoScroll(deps: unknown[]) {
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    ref.current?.scrollIntoView({ behavior: 'smooth' });
-  }, deps);
-  return ref;
 }

@@ -100,6 +100,8 @@ def enqueue(
     organization_id: UUID | None = None,
     subject_id: UUID | None = None,
     unique_key: str | None = None,
+    job_id: UUID | None = None,
+    delay: timedelta = timedelta(0),
 ) -> UUID | None:
     """Add a job to the caller's transaction.
 
@@ -108,7 +110,7 @@ def enqueue(
     insert = {"postgresql": postgresql.insert, "sqlite": sqlite.insert}[
         db.get_bind().dialect.name
     ]
-    job_id = uuid4()
+    job_id = job_id or uuid4()
     added = db.execute(
         insert(Job)
         .values(
@@ -120,7 +122,7 @@ def enqueue(
             unique_key=unique_key,
             status="queued",
             attempts=0,
-            due_at=_now(),
+            due_at=_now() + delay,
             created_at=_now(),
         )
         .on_conflict_do_nothing()

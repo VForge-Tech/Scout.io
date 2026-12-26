@@ -6,8 +6,9 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_user, get_db_with_org, user_answer_slot
 from app.api.idempotency import Once
 from app.api.pagination import Page
-from app.core.rate_limit import client_address
+from app.core import trash
 from app.core.billing.limits import assert_chatbot_limit, take_message
+from app.core.rate_limit import client_address
 from app.db.session import release_connection
 from app.models import Chatbot, User
 from app.schemas.chatbot import ChatMessageRequest, ChatbotCreate, ChatbotRead, ChatbotUpdate
@@ -113,8 +114,8 @@ def delete_chatbot(
     db: Session = Depends(get_db_with_org),
     user: User = Depends(get_current_user),
 ):
-    chatbot = _get_chatbot(db, chatbot_id, user)
-    db.delete(chatbot)
+    """Delete a chatbot with its sources and policies. ``restore`` works for ten minutes."""
+    trash.delete(db, _get_chatbot(db, chatbot_id, user))
     db.commit()
     create_audit_log(
         db, action="chatbot.deleted", user_id=user.id,
@@ -123,6 +124,27 @@ def delete_chatbot(
         ip_address=client_address(request),
     )
     return None
+
+
+@router.post("/{chatbot_id}/restore", response_model=ChatbotRead)
+def restore_chatbot(
+    chatbot_id: UUID,
+    request: Request,
+    db: Session = Depends(get_db_with_org),
+    user: User = Depends(get_current_user),
+):
+    """Bring back a chatbot deleted in the last ten minutes, as it was."""
+    chatbot = trash.find(db, "chatbot", chatbot_id, user.organization_id)
+    assert_chatbot_limit(db, user.organization)
+    trash.restore(db, chatbot)
+    db.commit()
+    create_audit_log(
+        db, action="chatbot.restored", user_id=user.id,
+        organization_id=user.organization_id,
+        details={"chatbot_id": str(chatbot_id)},
+        ip_address=client_address(request),
+    )
+    return chatbot
 
 
 @router.post("/{chatbot_id}/messages/stream", dependencies=[Depends(user_answer_slot)])
@@ -167,6 +189,7 @@ def stream_chatbot_message(
         )
         .all()
     )
+    policies += trash.deleted_sources(db, chatbot.organization_id)
     reranker_enabled = (
         chatbot.config.get("reranker_enabled") if chatbot and chatbot.config else None
     )

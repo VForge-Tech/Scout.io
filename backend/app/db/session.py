@@ -9,11 +9,12 @@ only until the next commit. See docs/decisions/0003-row-level-security.md.
 import logging
 from collections.abc import Generator, Iterator
 from contextlib import contextmanager
+from functools import lru_cache
 from uuid import UUID
 
 from sqlalchemy import create_engine, event, text
 from sqlalchemy.engine import Connection
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import ORMExecuteState, Session, sessionmaker, with_loader_criteria
 
 from app.core.config import get_settings
 
@@ -39,6 +40,8 @@ SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 _ORG = "organization_id"
 _PLATFORM = "platform"
+_DELETED = "show_deleted"
+SHOW_DELETED = {_DELETED: True}  # execution options for one query
 _SET_CONTEXT = text(
     "SELECT set_config('app.current_org_id', :org, true), "
     "set_config('app.is_platform_admin', :platform, true), "
@@ -63,6 +66,34 @@ def _send_context(session: Session, connection: Connection) -> None:
 @event.listens_for(SessionLocal, "after_begin")
 def _apply_context(session: Session, _transaction, connection: Connection) -> None:
     _send_context(session, connection)
+
+
+@lru_cache
+def _only_undeleted() -> tuple:
+    from app.models import Chatbot, KnowledgeSource, Policy  # they import this package
+
+    return tuple(
+        with_loader_criteria(model, model.deletion_id.is_(None), include_aliases=True)
+        for model in (Chatbot, KnowledgeSource, Policy)
+    )
+
+
+@event.listens_for(SessionLocal, "do_orm_execute")
+def _hide_deleted(state: ORMExecuteState) -> None:
+    """Leave out rows that ``core/trash.py`` marked, in every query and relationship."""
+    if (
+        state.is_select
+        and not state.is_column_load
+        and not state.is_relationship_load  # carries the criteria of the first query
+        and not state.session.info.get(_DELETED)
+        and not state.execution_options.get(_DELETED)
+    ):
+        state.statement = state.statement.options(*_only_undeleted())
+
+
+def show_deleted(session: Session) -> None:
+    """Let the session see rows marked as deleted. Call it before loading anything."""
+    session.info[_DELETED] = True
 
 
 def _bind(session: Session, org_id: str | None, platform: bool) -> None:
@@ -96,7 +127,7 @@ def release_connection(session: Session, *keep: object) -> None:
     longer tracked. Reading any other row afterwards takes a connection again.
     """
     for row in keep:
-        if row is not None:
+        if row is not None and row in session:
             session.expunge(row)
     session.commit()
 

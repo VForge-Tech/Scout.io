@@ -56,6 +56,7 @@ POSTGRES_TABLES = [
     "sessions",           # child of chatbots
     "chatbots",           # child of organizations
     "api_keys",           # child of users
+    "user_sessions",      # child of users
     "audit_logs",         # child of users (org-scoped rows only)
     "webhooks",           # child of organizations
     "background_jobs",    # child of organizations

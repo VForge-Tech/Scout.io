@@ -1,53 +1,38 @@
 import DeveloperLayout from '../../components/DeveloperLayout';
-import { resolveApiBase } from '../../lib/api';
+import { PageHeader } from '../../components/ui';
+import { apiUrl } from '../../lib/api';
+
+const BASE = apiUrl('');
+const SERVER = BASE.replace(/\/api\/v1$/, '');
 
 export default function ApiDocs() {
   return (
     <DeveloperLayout>
-      <h2 className="text-2xl font-bold text-gray-900 mb-6">API Documentation</h2>
-      <div className="bg-white rounded-lg shadow p-6">
-        <p className="text-gray-600 mb-4">
-          Scout.io provides a RESTful API for integrating with your applications.
-        </p>
-
-        <h3 className="text-lg font-medium text-gray-900 mt-6 mb-2">Base URL</h3>
-        <code className="block bg-gray-50 p-3 rounded text-sm font-mono">
-          {resolveApiBase(process.env.NEXT_PUBLIC_API_URL)}
-        </code>
-
-        <h3 className="text-lg font-medium text-gray-900 mt-6 mb-2">Authentication</h3>
-        <p className="text-gray-600 mb-2">
-          Send your API key in this header:
-        </p>
-        <code className="block bg-gray-50 p-3 rounded text-sm font-mono">
-          X-API-Key: sco_your_api_key_here
-        </code>
-        <p className="text-gray-500 text-sm mt-2">
-          You can also use the access token from the login endpoint as a Bearer token.
-        </p>
-
-        <h3 className="text-lg font-medium text-gray-900 mt-6 mb-2">Interactive Docs</h3>
-        <p className="text-gray-600">
-          Full interactive API documentation is available at:
-        </p>
-        <a
-          href="http://localhost:8000/docs"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="text-blue-600 hover:text-blue-800 mt-2 inline-block"
-        >
-          http://localhost:8000/docs →
-        </a>
-        <div className="mt-4">
-          <a
-            href="http://localhost:8000/redoc"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-blue-600 hover:text-blue-800 inline-block"
-          >
-            http://localhost:8000/redoc →
-          </a>
-        </div>
+      <PageHeader title="API documentation" />
+      <div className="card max-w-3xl space-y-6 p-6 text-gray-600">
+        <section>
+          <h2 className="section-title mb-2">Base URL</h2>
+          <code className="code">{BASE}</code>
+        </section>
+        <section>
+          <h2 className="section-title mb-2">Authentication</h2>
+          <p className="mb-2">Send your API key in this header:</p>
+          <code className="code">X-API-Key: sco_your_api_key_here</code>
+          <p className="mt-2 text-sm">The access token from the login endpoint also works, as a Bearer token.</p>
+        </section>
+        <section>
+          <h2 className="section-title mb-2">Interactive reference</h2>
+          <p className="mb-2">Every endpoint with its fields, unless this server has the reference switched off:</p>
+          <ul className="space-y-1">
+            {['docs', 'redoc'].map((page) => (
+              <li key={page}>
+                <a href={`${SERVER}/${page}`} target="_blank" rel="noopener noreferrer" className="link break-all">
+                  {SERVER}/{page}<span className="sr-only"> (opens in a new tab)</span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        </section>
       </div>
     </DeveloperLayout>
   );

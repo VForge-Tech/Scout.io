@@ -15,6 +15,7 @@ from .policy import Policy
 from .system_config import SystemConfig
 from .usage_billing_record import UsageBillingRecord
 from .user import User
+from .user_session import UserSession
 from .webhook import Webhook
 
 __all__ = [
@@ -36,5 +37,6 @@ __all__ = [
     "SystemConfig",
     "UsageBillingRecord",
     "User",
+    "UserSession",
     "Webhook",
 ]

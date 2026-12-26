@@ -1,23 +1,9 @@
-import { leave } from './session';
+import { toApiError } from './errors';
+import { accessToken, leave, renewSession } from './session';
 
 export function resolveApiBase(raw?: string): string {
   const trimmed = (raw || 'http://localhost:8000').replace(/\/+$/, '');
   return trimmed.endsWith('/api/v1') ? trimmed : `${trimmed}/api/v1`;
-}
-
-export async function extractApiError(res: Response): Promise<string> {
-  const text = await res.text().catch(() => '');
-  if (!text) return `Request failed (${res.status} ${res.statusText})`;
-  try {
-    const data = JSON.parse(text);
-    if (data && typeof data.detail === 'string') return data.detail;
-    if (data && typeof data.detail === 'object' && Array.isArray(data.detail)) {
-      return data.detail.map((d: any) => d.msg || JSON.stringify(d)).join('; ');
-    }
-    return text;
-  } catch {
-    return text || `Request failed (${res.status} ${res.statusText})`;
-  }
 }
 
 const API_BASE = resolveApiBase(process.env.NEXT_PUBLIC_API_URL);
@@ -33,44 +19,32 @@ export function apiUrl(path: string): string {
 interface RequestOptions {
   method?: string;
   body?: unknown;
-  headers?: Record<string, string>;
-  formData?: FormData;
+  /** Sent as Idempotency-Key: the same key never creates something twice. */
+  key?: string;
 }
 
-async function send(path: string, options: RequestOptions = {}): Promise<Response> {
-  const isFormData = !!options.formData;
-  const headers: Record<string, string> = {
-    ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
-    ...options.headers,
-  };
+/** The API sends this header when it rejects the token, and not for a wrong password. */
+const tokenRejected = (res: Response) => res.status === 401 && !!res.headers?.get('WWW-Authenticate');
 
-  if (typeof window !== 'undefined') {
-    const token = localStorage.getItem('access_token');
-    if (token) {
-      headers['Authorization'] = `Bearer ${token}`;
-    }
-  }
+/** One request, with a new access token when the old one has run out. Throws an ApiError. */
+async function send(path: string, { method = 'GET', body, key }: RequestOptions = {}): Promise<Response> {
+  const attempt = (token: string | null) =>
+    fetch(apiUrl(path), {
+      method,
+      headers: {
+        // The browser sets the type of a form, because it chooses the boundary.
+        ...(body instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(key ? { 'Idempotency-Key': key } : {}),
+      },
+      body: body instanceof FormData ? body : body === undefined ? undefined : JSON.stringify(body),
+    });
 
-  const res = await fetch(`${API_BASE}${path}`, {
-    method: options.method || 'GET',
-    headers,
-    body: options.formData
-      ? options.formData
-      : options.body
-        ? JSON.stringify(options.body)
-        : undefined,
-  });
-
-  if (!res.ok) {
-    const error = await res.json().catch(() => ({ detail: res.statusText }));
-    // 403 means signed in but not allowed; only 401 ends the session.
-    if (res.status === 401) {
-      if (typeof window !== 'undefined') {
-        leave('expired');
-      }
-    }
-    throw new Error(error.detail || 'Request failed');
-  }
+  const token = accessToken();
+  let res = await attempt(token);
+  if (tokenRejected(res) && (await renewSession(token))) res = await attempt(accessToken());
+  if (tokenRejected(res)) leave('expired');
+  if (!res.ok) throw toApiError(res.status, res.statusText, await res.text().catch(() => ''));
   return res;
 }
 
@@ -100,21 +74,33 @@ async function getAll<T>(path: string): Promise<T[]> {
 
 export const api = {
   get: <T>(path: string) => request<T>(path),
-  post: <T>(path: string, body?: unknown) => request<T>(path, { method: 'POST', body }),
   getAll,
+  post: <T>(path: string, body?: unknown, key?: string) => request<T>(path, { method: 'POST', body, key }),
   put: <T>(path: string, body?: unknown) => request<T>(path, { method: 'PUT', body }),
   patch: <T>(path: string, body?: unknown) => request<T>(path, { method: 'PATCH', body }),
-  delete: <T>(path: string) => request<T>(path, { method: 'DELETE' }),
+  delete: (path: string) => request<void>(path, { method: 'DELETE' }),
   upload: <T>(path: string, file: File) => {
     const form = new FormData();
     form.append('file', file);
-    return request<T>(path, {
-      method: 'POST',
-      headers: {}, // do NOT set Content-Type; let the browser set the multipart boundary
-      formData: form,
-    });
+    return request<T>(path, { method: 'POST', body: form });
   },
 };
+
+/**
+ * Creates something once, however often the form is sent: the same content gets the
+ * same key until an answer has arrived.
+ */
+export class Once {
+  private last?: { text: string; key?: string };
+
+  async post<T>(path: string, body: unknown): Promise<T> {
+    const text = JSON.stringify([path, body]);
+    if (this.last?.text !== text) this.last = { text, key: globalThis.crypto?.randomUUID?.() };
+    const created = await api.post<T>(path, body, this.last.key);
+    this.last = undefined;
+    return created;
+  }
+}
 
 export interface SSEEvent {
   type: string;
@@ -131,22 +117,8 @@ export async function streamRequest(
   body: unknown,
   onEvent: (event: SSEEvent) => void,
 ): Promise<void> {
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  if (typeof window !== 'undefined') {
-    const token = localStorage.getItem('access_token');
-    if (token) headers['Authorization'] = `Bearer ${token}`;
-  }
-
-  const res = await fetch(`${API_BASE}${path}`, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify(body),
-  });
-
-  if (res.status === 401) leave('expired');
-  if (!res.ok || !res.body) {
-    throw new Error(await extractApiError(res));
-  }
+  const res = await send(path, { method: 'POST', body });
+  if (!res.body) throw new Error('The answer was empty.');
 
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
@@ -173,15 +145,5 @@ export async function streamRequest(
         }
       }
     }
-  }
-}
-
-// Helper for pages that need to fetch arrays with proper error handling
-export async function fetchArray<T>(path: string): Promise<T[]> {
-  try {
-    return await getAll<T>(path);
-  } catch (e) {
-    console.error(`Failed to fetch ${path}:`, e);
-    return [];
   }
 }
