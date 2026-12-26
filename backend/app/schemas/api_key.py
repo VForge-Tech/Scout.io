@@ -1,12 +1,12 @@
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class ApiKeyCreate(BaseModel):
-    name: str
-    expires_in_days: int = 365
+    name: str = Field(min_length=1, max_length=255)
+    expires_in_days: int = Field(default=365, ge=1, le=365)
 
 
 class ApiKeyRead(BaseModel):

@@ -30,7 +30,7 @@ Quick start:
 
 ```bash
 scripts/setup_env.sh          # copies each .env.example -> .env
-cd backend && uv pip install -r requirements.txt
+cd backend && uv pip install -r requirements.txt -r requirements-dev.txt
 alembic upgrade head
 uvicorn app.main:app --reload
 ```
@@ -41,7 +41,7 @@ Every change must keep the test suites green:
 
 ```bash
 # Backend (FastAPI/Pytest) — the primary suite
-cd backend && python -m pytest tests/ -q
+cd backend && python -m pytest tests -q -n auto
 
 # Frontend (vitest + typecheck)
 cd frontend && npm test && npm run typecheck
@@ -49,6 +49,9 @@ cd frontend && npm test && npm run typecheck
 # Widget (vitest + lint)
 cd widget && npm test && npm run lint
 ```
+
+Dependencies are locked: edit `backend/requirements.in`, then run
+`backend/scripts/lock_requirements.sh`.
 
 Backend tests run on SQLite by default (a subset of Postgres-only RLS tests are
 skipped). New endpoints should include test coverage in `backend/tests/`,

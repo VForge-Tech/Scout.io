@@ -28,7 +28,7 @@ from app.models import (
     Webhook,
 )
 
-TEST_UPLOAD = Path(__file__).parent / "_offboard_uploads_test"
+TEST_UPLOAD = Path(__file__).parent / f"_offboard_uploads_test_{os.getpid()}"
 
 
 @pytest.fixture(autouse=True)
@@ -53,11 +53,11 @@ def _no_redis():
     with ExitStack() as stack:
         for mod in [
             "app.core.memory.session_memory",
-            "app.core.memory.org_memory",
             "app.core.memory.knowledge_memory",
             "app.core.memory.optimization_memory",
         ]:
-            stack.enter_context(patch(f"{mod}.redis.from_url", return_value=fake))
+            stack.enter_context(patch(f"{mod}.get_redis_client", return_value=fake))
+        stack.enter_context(patch("redis.from_url", return_value=fake))
         yield
 
 

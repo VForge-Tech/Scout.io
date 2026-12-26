@@ -18,7 +18,7 @@ COMPOSE_FILE="docker/docker-compose.quickstart.yml"
 PROFILE="quick-start"
 JWT_SECRET=""
 DEMO_EMAIL="demo@scout.io"
-DEMO_PASSWORD="DemoPass123!"
+DEMO_PASSWORD=""
 
 log()  { printf "\n\033[1;32m==>\033[0m %s\n" "$*"; }
 warn() { printf "\033[1;33m[!]\033[0m %s\n" "$*"; }
@@ -54,7 +54,7 @@ write_env() {
   local path="$1"
   local content="$2"
   if [ ! -f "$path" ]; then
-    printf '%s' "$content" > "$path"
+    printf '%b' "$content" > "$path"
     log "Generated $path"
   else
     warn "$path already exists — leaving it untouched"
@@ -109,8 +109,14 @@ wait_ready() {
 
 # ─── Seed demo data ──────────────────────────────────────────────────────────
 seed_demo() {
+  local out
+  out="$(mktemp)"
   log "Seeding demo organization + chatbot (this triggers a knowledge-source sync)"
-  docker compose -f "$COMPOSE_FILE" --profile "$PROFILE" exec -T backend python scripts/seed_demo.py
+  docker compose -f "$COMPOSE_FILE" --profile "$PROFILE" exec -T backend \
+    python scripts/seed_demo.py --reset-password | tee "$out"
+  DEMO_PASSWORD="$(sed -n 's/^Demo password: //p' "$out" | tr -d '\r')"
+  rm -f "$out"
+  [ -n "$DEMO_PASSWORD" ] || die "Seeding did not return a password. See output above."
 }
 
 open_dashboard() {

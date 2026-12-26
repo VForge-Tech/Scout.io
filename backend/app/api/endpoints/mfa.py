@@ -3,7 +3,9 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user, get_db
+from app.api.deps import get_db, require_sign_in
+from app.core.config import get_settings
+from app.core.rate_limit import Attempts, client_address
 from app.core.security import (
     create_access_token,
     create_refresh_token,
@@ -20,6 +22,7 @@ from app.core.security import (
     verify_recovery_code,
     verify_totp,
 )
+from app.db.session import bind_platform
 from app.models import User
 from app.schemas.auth import (
     MfaDisableRequest,
@@ -39,7 +42,21 @@ router = APIRouter(prefix="/auth/mfa", tags=["auth", "mfa"])
 
 
 def _verify_user_code(db: Session, user: User, code: str) -> bool:
-    """Verify a TOTP code or one-time recovery code, consuming the recovery code if used."""
+    """Verify a TOTP code or one-time recovery code, consuming the recovery code if used.
+
+    Six digits can be guessed, so wrong codes are counted per user, wherever
+    they come from. Getting here needs the password or a signed-in session.
+    """
+    attempts = Attempts("mfa", str(user.id), get_settings().mfa_failures_per_user)
+    attempts.check()
+    if _code_matches(db, user, code):
+        attempts.clear()
+        return True
+    attempts.failed()
+    return False
+
+
+def _code_matches(db: Session, user: User, code: str) -> bool:
     if user.totp_secret and verify_totp(decrypt_totp_secret(user.totp_secret), code):
         return True
     if user.recovery_codes and verify_recovery_code(code, user.recovery_codes):
@@ -66,7 +83,7 @@ def _issue_tokens(user: User) -> TokenResponse:
 
 
 @router.get("/status", response_model=MfaStatusResponse)
-def get_mfa_status(user: User = Depends(get_current_user)):
+def get_mfa_status(user: User = Depends(require_sign_in)):
     return MfaStatusResponse(mfa_enabled=user.mfa_enabled)
 
 
@@ -74,7 +91,7 @@ def get_mfa_status(user: User = Depends(get_current_user)):
 def setup_mfa(
     payload: MfaSetupRequest,
     request: Request,
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_sign_in),
     db: Session = Depends(get_db),
 ):
     if not verify_password(payload.password, user.hashed_password):
@@ -93,7 +110,7 @@ def setup_mfa(
     create_audit_log(
         db, action="mfa.setup_initiated", user_id=user.id,
         organization_id=user.organization_id,
-        ip_address=request.client.host if request.client else None,
+        ip_address=client_address(request),
     )
     return MfaSetupResponse(
         secret=secret,
@@ -106,7 +123,7 @@ def setup_mfa(
 def enable_mfa(
     payload: MfaEnableRequest,
     request: Request,
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_sign_in),
     db: Session = Depends(get_db),
 ):
     if not verify_totp(payload.secret, payload.code):
@@ -129,7 +146,7 @@ def enable_mfa(
     create_audit_log(
         db, action="mfa.enabled", user_id=user.id,
         organization_id=user.organization_id,
-        ip_address=request.client.host if request.client else None,
+        ip_address=client_address(request),
     )
     return MfaEnableResponse(recovery_codes=recovery_codes)
 
@@ -138,7 +155,7 @@ def enable_mfa(
 def disable_mfa(
     payload: MfaDisableRequest,
     request: Request,
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_sign_in),
     db: Session = Depends(get_db),
 ):
     if not user.mfa_enabled:
@@ -164,7 +181,7 @@ def disable_mfa(
     create_audit_log(
         db, action="mfa.disabled", user_id=user.id,
         organization_id=user.organization_id,
-        ip_address=request.client.host if request.client else None,
+        ip_address=client_address(request),
     )
     return None
 
@@ -173,7 +190,7 @@ def disable_mfa(
 def regenerate_recovery_codes(
     payload: RecoveryCodesRegenerateRequest,
     request: Request,
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_sign_in),
     db: Session = Depends(get_db),
 ):
     if not user.mfa_enabled:
@@ -198,7 +215,7 @@ def regenerate_recovery_codes(
     create_audit_log(
         db, action="mfa.recovery_codes_regenerated", user_id=user.id,
         organization_id=user.organization_id,
-        ip_address=request.client.host if request.client else None,
+        ip_address=client_address(request),
     )
     return RecoveryCodesRegenerateResponse(recovery_codes=recovery_codes)
 
@@ -215,6 +232,7 @@ def verify_login(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or expired MFA token",
         )
+    bind_platform(db)  # the token names a user, not an organization
     user = db.query(User).filter(User.id == UUID(token_data["sub"])).first()
     if user is None or not user.is_active or not user.mfa_enabled:
         raise HTTPException(
@@ -229,6 +247,6 @@ def verify_login(
     create_audit_log(
         db, action="user.login", user_id=user.id,
         organization_id=user.organization_id,
-        ip_address=request.client.host if request.client else None,
+        ip_address=client_address(request),
     )
     return _issue_tokens(user)

@@ -45,3 +45,8 @@ docker/caddy/
 
 # Docker
 docker-data/
+
+# Local databases and build state
+*.db
+*.tsbuildinfo
+.pytest_cache/

@@ -110,9 +110,9 @@ The technology stack should remain approachable for:
 |Primary Database|PostgreSQL|
 |Vector Database|Qdrant|
 |AI Abstraction<br>|LiteLLM|
-|AI Workfows|LangChain + LlamaIndex|
+|AI Workflows|Own pipeline (`backend/app/core/pipeline`)|
 |Open Models|Hugging Face|
-|Knowledge Processing|Unstructured.io|
+|Knowledge Processing|Own chunker; document parsing planned|
 |Containerization|Docker|
 |Reverse Proxy|NGINX|
 |Monitoring|Prometheus + Grafana + Loki + Alertmanager|
@@ -400,9 +400,9 @@ Organizations must never directly interact with provider implementations.
 
 ### Technologies 
 
-- LangChain 
-
-- LlamaIndex 
+- Own pipeline in `backend/app/core/pipeline` and `core/knowledge`. LangChain and
+  LlamaIndex were listed here and installed, but never used
+  ([decision 0010](../decisions/0010-locked-dependencies.md)).
 
 #### _Responsibilities_ 
 
@@ -472,7 +472,8 @@ Fallback behaviour remains configurable by organizations.
 
 ### Technology 
 
-- Unstructured.io 
+- None yet. A parser is chosen with the ingestion work in phase 3 of the
+  [plan](../plan/README.md).
 
 #### _Responsibilities_ 
 
@@ -699,8 +700,6 @@ Examples include:
 |Technology|Purpose|
 |---|---|
 |LiteLLM|Multi-Provider Support<br>|
-|LangChain|AI Workfows|
-|LlamaIndex|Knowledge Retrieval|
 |Hugging Face|Open Models|
 |Qdrant|Vector Storage|
 |FastAPI|Backend Services|
@@ -708,7 +707,6 @@ Examples include:
 |PostgreSQL|Persistent Storage|
 |Redis|Sessions & Queues|
 |Celery|Background Jobs|
-|Unstructured.io|Knowledge Processing|
 |Prometheus + Grafana|Monitoring|
 |Docker|Containerization|
 

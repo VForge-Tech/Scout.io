@@ -6,10 +6,10 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_db, optional_current_user
 from app.core.billing.limits import assert_message_quota
 from app.core.config import get_settings
-from app.core.pipeline.response_pipeline import ResponsePipeline, sse_wrap
-from app.core.rate_limit import limiter, widget_org_key
+from app.core.pipeline.response_pipeline import ResponsePipeline, sse_wrap, store_reply
+from app.core.rate_limit import hit, limit_address
 from app.core.security import create_access_token, decode_token
-from app.db.session import get_db as get_db_base
+from app.db.session import bind_organization, bind_platform
 from app.models import ChatSession as SessionModel
 from app.models import Chatbot, Message, Organization, Policy, User
 from app.schemas.widget import (
@@ -29,6 +29,7 @@ def _get_widget_session(db: Session, token: str) -> SessionModel:
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or expired widget session",
         )
+    bind_organization(db, payload.get("org_id"))
     session = (
         db.query(SessionModel)
         .filter(SessionModel.id == UUID(payload["sub"]))
@@ -46,7 +47,7 @@ def get_widget_session(
     request: Request,
     db: Session = Depends(get_db),
 ) -> SessionModel:
-    """Dependency to get widget session from Authorization header and set RLS context."""
+    """Dependency to get widget session from the Authorization header, with ``db`` bound to its organization."""
     auth_header = request.headers.get("Authorization", "")
     token = auth_header.replace("Bearer ", "")
     if not token:
@@ -55,14 +56,15 @@ def get_widget_session(
             detail="Missing widget token",
         )
 
-    session = _get_widget_session(db, token)
+    return _get_widget_session(db, token)
 
-    # Set RLS context for this session's organization
-    from app.db.session import get_db as get_db_base
-    from sqlalchemy import text
-    db.execute(text("SET LOCAL app.current_org_id = :oid"), {"oid": str(session.organization_id)})
 
-    return session
+def _check_session_id(payload: WidgetMessageRequest, session: SessionModel) -> None:
+    if payload.session_id is not None and payload.session_id != session.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="The token belongs to another session",
+        )
 
 
 def _chatbot_context(db: Session, session: SessionModel) -> tuple:
@@ -82,18 +84,24 @@ def _chatbot_context(db: Session, session: SessionModel) -> tuple:
     return chatbot, policies, reranker_enabled
 
 
-@router.post("/sessions", response_model=WidgetSessionResponse)
+@router.post(
+    "/sessions",
+    response_model=WidgetSessionResponse,
+    dependencies=[Depends(limit_address("widget-session", "rate_limit_per_ip"))],
+)
 def create_widget_session(
     payload: WidgetSessionCreate,
     db: Session = Depends(get_db),
 ):
-    chatbot = db.query(Chatbot).filter(Chatbot.id == UUID(payload.chatbot_id)).first()
+    bind_platform(db)  # a visitor knows only the chatbot id
+    chatbot = db.query(Chatbot).filter(Chatbot.id == payload.chatbot_id).first()
     if not chatbot:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Chatbot not found",
         )
 
+    bind_organization(db, chatbot.organization_id)
     session = SessionModel(
         organization_id=chatbot.organization_id,
         chatbot_id=chatbot.id,
@@ -120,7 +128,6 @@ def create_widget_session(
 
 
 @router.post("/messages", response_model=WidgetMessageResponse)
-@limiter.limit(lambda: get_settings().rate_limit_per_org, key_func=widget_org_key)
 def send_widget_message(
     payload: WidgetMessageRequest,
     request: Request,
@@ -128,8 +135,9 @@ def send_widget_message(
     db: Session = Depends(get_db),
     session: SessionModel = Depends(get_widget_session),
 ):
-    from app.models import Organization
-
+    _check_session_id(payload, session)
+    hit("widget-visitor", str(session.id), get_settings().rate_limit_per_session)
+    hit("widget-org", str(session.organization_id), get_settings().rate_limit_per_org)
     org = db.query(Organization).filter(Organization.id == session.organization_id).first()
     assert_message_quota(db, org)
 
@@ -179,7 +187,6 @@ def send_widget_message(
 
 
 @router.post("/messages/stream")
-@limiter.limit(lambda: get_settings().rate_limit_per_org, key_func=widget_org_key)
 def send_widget_message_stream(
     payload: WidgetMessageRequest,
     request: Request,
@@ -196,6 +203,9 @@ def send_widget_message_stream(
     """
     from fastapi.responses import StreamingResponse
 
+    _check_session_id(payload, session)
+    hit("widget-visitor", str(session.id), get_settings().rate_limit_per_session)
+    hit("widget-org", str(session.organization_id), get_settings().rate_limit_per_org)
     org = db.query(Organization).filter(Organization.id == session.organization_id).first()
     assert_message_quota(db, org)
 
@@ -213,15 +223,19 @@ def send_widget_message_stream(
     pipeline = ResponsePipeline()
     return StreamingResponse(
         sse_wrap(
-            pipeline.run_stream(
-                query=payload.content,
-                session_id=str(session.id),
-                organization_id=str(session.organization_id),
-                chatbot_id=str(session.chatbot_id) if session.chatbot_id else None,
-                behaviour=chatbot.behaviour if chatbot else "balanced",
-                db=db,
-                policies=policies,
-                reranker_enabled=reranker_enabled,
+            store_reply(
+                pipeline.run_stream(
+                    query=payload.content,
+                    session_id=str(session.id),
+                    organization_id=str(session.organization_id),
+                    chatbot_id=str(session.chatbot_id) if session.chatbot_id else None,
+                    behaviour=chatbot.behaviour if chatbot else "balanced",
+                    db=db,
+                    policies=policies,
+                    reranker_enabled=reranker_enabled,
+                ),
+                db,
+                session.id,
             )
         ),
         media_type="text/event-stream",

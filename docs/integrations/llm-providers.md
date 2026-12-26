@@ -31,18 +31,24 @@ maps to configured model ids:
 
 | Behaviour | Model (default) | Use case |
 |-----------|-----------------|----------|
-| `fast` | `gpt-3.5-turbo` | Quick, cost-effective |
-| `balanced` | `gpt-4o-mini` | Default best balance |
-| `accurate` | `gpt-4o` | Complex reasoning, highest quality |
+| `fast` | `gpt-6-luna` | Quick, cost-effective |
+| `balanced` | `gpt-6-luna` | Default best balance |
+| `accurate` | `gpt-6.2-sol` | Complex reasoning, highest quality |
 
 Config in `backend/.env`:
 
 ```env
-FAST_LLM_MODEL=gpt-3.5-turbo
-BALANCED_LLM_MODEL=gpt-4o-mini
-ACCURATE_LLM_MODEL=gpt-4o
-FALLBACK_MODELS=["claude-3-haiku-20240307", "gemini/gemini-1.5-flash"]
+FAST_LLM_MODEL=gpt-6-luna
+BALANCED_LLM_MODEL=gpt-6-luna
+ACCURATE_LLM_MODEL=gpt-6.2-sol
+FALLBACK_MODELS=["claude-haiku-5-5", "gemini/gemini-3.5-flash-lite"]
 ```
+
+Check the names against each provider's deprecation page before a release. The
+defaults were changed in December 2026 because the earlier ones had been or were
+about to be shut down; they have not been called with a real key from this
+repository. `temperature` is sent only when code asks for it, because some
+models refuse it.
 
 ## Embeddings
 

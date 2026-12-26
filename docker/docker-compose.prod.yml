@@ -24,6 +24,7 @@ services:
       - logging=promtail
     environment:
       - DEBUG=false
+      - TRUSTED_PROXY_COUNT=1
       - VAULT_ADDR=http://vault:8200
       - VAULT_TOKEN=${VAULT_TOKEN}
     deploy:
@@ -40,8 +41,8 @@ services:
 
   frontend:
     build:
-      context: ../frontend
-      dockerfile: Dockerfile
+      context: ..
+      dockerfile: frontend/Dockerfile
     ports:
       - "3000:3000"
     labels:
@@ -67,8 +68,8 @@ services:
 
   celery_worker:
     build:
-      context: ../backend
-      dockerfile: Dockerfile
+      context: ..
+      dockerfile: backend/Dockerfile
     command: celery -A app.tasks.embedding_tasks.celery_app worker --loglevel=info
     env_file:
       - ../backend/.env
@@ -93,8 +94,8 @@ services:
 
   celery_billing_worker:
     build:
-      context: ../backend
-      dockerfile: Dockerfile
+      context: ..
+      dockerfile: backend/Dockerfile
     command: celery -A app.tasks.billing_tasks.celery_app worker --loglevel=info
     env_file:
       - ../backend/.env
@@ -119,8 +120,8 @@ services:
 
   celery_beat:
     build:
-      context: ../backend
-      dockerfile: Dockerfile
+      context: ..
+      dockerfile: backend/Dockerfile
     command: celery -A app.tasks.analytics_tasks.celery_app beat --loglevel=info
     env_file:
       - ../backend/.env
@@ -140,8 +141,8 @@ services:
 
   celery_billing_beat:
     build:
-      context: ../backend
-      dockerfile: Dockerfile
+      context: ..
+      dockerfile: backend/Dockerfile
     command: celery -A app.tasks.billing_tasks.celery_app beat --loglevel=info
     env_file:
       - ../backend/.env

@@ -9,6 +9,7 @@ import string
 
 import pyotp
 import qrcode
+from qrcode.image.svg import SvgPathFillImage
 
 from app.core.config import get_settings
 from app.core.security.auth import hash_password, verify_password
@@ -55,11 +56,11 @@ def decrypt_totp_secret(stored: str) -> str:
 
 
 def qr_data_uri(uri: str) -> str:
-    img = qrcode.make(uri, box_size=8, border=2)
+    img = qrcode.make(uri, box_size=8, border=2, image_factory=SvgPathFillImage)
     buffer = io.BytesIO()
-    img.save(buffer, format="PNG")
+    img.save(buffer)
     encoded = base64.b64encode(buffer.getvalue()).decode("ascii")
-    return f"data:image/png;base64,{encoded}"
+    return f"data:image/svg+xml;base64,{encoded}"
 
 
 def _new_recovery_code() -> str:

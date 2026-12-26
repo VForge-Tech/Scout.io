@@ -1,9 +1,11 @@
-from pydantic import BaseModel
+from uuid import UUID
+
+from pydantic import BaseModel, Field
 
 
 class WidgetSessionCreate(BaseModel):
-    chatbot_id: str
-    customer_id: str | None = None
+    chatbot_id: UUID
+    customer_id: str | None = Field(default=None, max_length=255)
     metadata: dict = {}
 
 
@@ -13,8 +15,10 @@ class WidgetSessionResponse(BaseModel):
 
 
 class WidgetMessageRequest(BaseModel):
-    session_id: str
-    content: str
+    # The token already names the session. Accepted for older clients, and
+    # refused when it names a different one.
+    session_id: UUID | None = None
+    content: str = Field(min_length=1, max_length=4000)
     metadata: dict = {}
 
 

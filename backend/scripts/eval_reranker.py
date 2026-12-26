@@ -165,11 +165,8 @@ def _make_engine(reranker_enabled: bool, reranker_url: str, qdrant_client: Qdran
 
 
 def _index(engine: KnowledgeEngine, org_id: str, bot_id: str) -> None:
-    chunks = [
-        (text, {"source_id": key, "organization_id": org_id, "chatbot_id": bot_id, "chunk_index": i})
-        for i, (key, text) in enumerate(CORPUS)
-    ]
-    engine.index_chunks(chunks)
+    for key, text in CORPUS:
+        engine.replace_source(key, org_id, [text], {"chatbot_id": bot_id})
 
 
 def _reciprocal_rank(results: list[dict], relevant: list[str]) -> float:

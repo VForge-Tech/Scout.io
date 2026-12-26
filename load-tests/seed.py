@@ -48,7 +48,7 @@ from sqlalchemy import text
 
 from app.core.config import get_settings
 from app.core.security import create_access_token, hash_password
-from app.db.session import SessionLocal
+from app.db.session import SessionLocal, bind_platform
 from app.models import ChatSession, Chatbot, KnowledgeSource, Message, Organization, User
 
 SAMPLE_DOC = (
@@ -78,6 +78,7 @@ def main() -> int:
         return 2
 
     db = SessionLocal()
+    bind_platform(db)
     try:
         # Sanity-check connectivity (RLS is handled by the backend at runtime; the
         # seed session writes without RLS since it is not going through the API).

@@ -12,6 +12,8 @@ class Settings(BaseSettings):
 
     # These will be populated from Vault/env at runtime
     database_url: str = ""
+    # Owner role for migrations. When unset, database_url is used for both.
+    migration_database_url: str | None = None
     redis_url: str = ""
     qdrant_url: str = ""
     qdrant_api_key: str | None = None
@@ -31,10 +33,10 @@ class Settings(BaseSettings):
     embedding_dimension: int = 1536
     qdrant_collection: str = "scout_knowledge"
 
-    fast_llm_model: str = "gpt-3.5-turbo"
-    balanced_llm_model: str = "gpt-4o-mini"
-    accurate_llm_model: str = "gpt-4o"
-    fallback_models: list[str] = ["claude-3-haiku-20240307", "gemini/gemini-1.5-flash"]
+    fast_llm_model: str = "gpt-6-luna"
+    balanced_llm_model: str = "gpt-6-luna"
+    accurate_llm_model: str = "gpt-6.2-sol"
+    fallback_models: list[str] = ["claude-haiku-5-5", "gemini/gemini-3.5-flash-lite"]
 
     max_context_tokens: int = 4096
     max_response_tokens: int = 1024
@@ -61,6 +63,18 @@ class Settings(BaseSettings):
 
     rate_limit_per_ip: str = "100/minute"
     rate_limit_per_org: str = "1000/minute"
+    rate_limit_per_session: str = "20/minute"  # messages from one widget visitor
+    rate_limit_login: str = "20/minute"
+    rate_limit_register: str = "10/minute"
+    login_failures_per_address: str = "10/15 minutes"
+    login_failures_per_account: str = "100/hour"
+    mfa_failures_per_user: str = "5/15 minutes"
+    # Proxies in front of the API that append to X-Forwarded-For. With 0 the
+    # header is ignored. Too high a number lets callers choose their address.
+    trusted_proxy_count: int = 0
+    # Internal hosts that knowledge sources may still read, for self-hosted
+    # installs. Every tenant can then reach them.
+    outbound_allow_private_hosts: list[str] = []
 
     # Feature flags (default ON for backward compatibility)
     qdrant_enabled: bool = True
@@ -97,7 +111,8 @@ class Settings(BaseSettings):
     # Docker compose profile selection
     deployment_profile: str = "full"  # "full" or "minimal"
 
-    model_config = {"env_file": ".env", "extra": "allow"}
+    # backend/.env is loaded into the environment by app.core.secrets.
+    model_config = {"extra": "allow"}
 
     def __init__(self, **kwargs):
         # Initialize secret manager before calling parent init
@@ -105,6 +120,7 @@ class Settings(BaseSettings):
         # Populate secret fields from Vault/env
         secrets = {
             "database_url": secret_manager.get_database_url(),
+            "migration_database_url": secret_manager.get_secret("migration_database_url"),
             "redis_url": secret_manager.get_redis_url(),
             "qdrant_url": secret_manager.get_qdrant_url(),
             "qdrant_api_key": secret_manager.get_qdrant_api_key(),

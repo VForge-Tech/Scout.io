@@ -19,7 +19,6 @@ $ErrorActionPreference = "Stop"
 $ComposeFile = "docker/docker-compose.quickstart.yml"
 $ComposeProfile = "quick-start"
 $DemoEmail = "demo@scout.io"
-$DemoPassword = "DemoPass123!"
 
 function Write-Log { Write-Host "`n==> $args" -ForegroundColor Green }
 function Write-Warn { Write-Host "[!] $args" -ForegroundColor Yellow }
@@ -130,8 +129,10 @@ Write-Log "Backend is healthy."
 
 # ─── Seed demo data ──────────────────────────────────────────────────────────
 Write-Log "Seeding demo organization + chatbot (this triggers a knowledge-source sync)"
-docker compose -f $ComposeFile --profile $ComposeProfile exec -T backend python scripts/seed_demo.py
+docker compose -f $ComposeFile --profile $ComposeProfile exec -T backend python scripts/seed_demo.py --reset-password | Tee-Object -Variable SeedOutput
 if ($LASTEXITCODE -ne 0) { Die "Seeding failed. See output above." }
+$DemoPassword = $SeedOutput | ForEach-Object { if ($_ -match '^Demo password: (\S+)') { $Matches[1] } }
+if (-not $DemoPassword) { Die "Seeding did not return a password. See output above." }
 
 # ─── Summary ─────────────────────────────────────────────────────────────────
 Write-Host ""

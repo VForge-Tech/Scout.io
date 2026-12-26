@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useRouter } from 'next/router';
 import Link from 'next/link';
-import { extractApiError } from '../../lib/api';
+import { apiUrl, extractApiError } from '../../lib/api';
 
 export default function LoginPage() {
   const [email, setEmail] = useState('');
@@ -15,7 +15,7 @@ export default function LoginPage() {
     e.preventDefault();
     setError('');
     try {
-      const res = await fetch('/api/v1/auth/login', {
+      const res = await fetch(apiUrl('/auth/login'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, password }),
@@ -41,7 +41,7 @@ export default function LoginPage() {
     setError('');
     if (!mfaToken) return;
     try {
-      const res = await fetch('/api/v1/auth/mfa/verify-login', {
+      const res = await fetch(apiUrl('/auth/mfa/verify-login'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ mfa_token: mfaToken, code: mfaCode }),
@@ -168,19 +168,6 @@ export default function LoginPage() {
               </Link>
             </p>
           </div>
-        </div>
-
-        {/* Demo credentials hint */}
-        <div className="mt-6 text-center animate-fade-in delay-2">
-          <details className="group cursor-pointer">
-            <summary className="text-sm text-gray-500 hover:text-amber-600 transition-colors">
-              Demo credentials
-            </summary>
-            <div className="mt-3 p-3 bg-gray-50 rounded-lg text-left text-xs text-gray-600 animate-fade-in">
-              <p><strong>Email:</strong> demo@scout.io</p>
-              <p><strong>Password:</strong> DemoPass123!</p>
-            </div>
-          </details>
         </div>
       </div>
     </div>

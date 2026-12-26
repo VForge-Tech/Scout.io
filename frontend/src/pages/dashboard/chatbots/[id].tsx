@@ -36,8 +36,6 @@ const BEHAVIOUR_OPTIONS = [
 
 const SOURCE_TYPES = [
   { value: 'web', label: 'Web URL' },
-  { value: 'pdf', label: 'PDF Document' },
-  { value: 'csv', label: 'CSV File' },
   { value: 'text', label: 'Plain Text' },
 ];
 

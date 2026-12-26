@@ -158,3 +158,11 @@ def test_register_short_password(client: TestClient, db):
         json={"email": "short@test.com", "password": "123"},
     )
     assert response.status_code == 422
+
+
+def test_password_longer_than_bcrypt_reads_is_accepted():
+    from app.core.security import hash_password, verify_password
+
+    long = "x" * 100
+    assert verify_password(long, hash_password(long))
+    assert not verify_password("y" + long, hash_password(long))

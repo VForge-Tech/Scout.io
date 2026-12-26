@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_db_with_org
+from app.core.rate_limit import client_address
 from app.core.billing.limits import assert_chatbot_limit, assert_message_quota
 from app.models import Chatbot, User
 from app.schemas.chatbot import ChatMessageRequest, ChatbotCreate, ChatbotRead, ChatbotUpdate
@@ -67,7 +68,7 @@ def create_chatbot(
         db, action="chatbot.created", user_id=user.id,
         organization_id=user.organization_id,
         details={"chatbot_id": str(chatbot.id), "name": chatbot.name},
-        ip_address=request.client.host if request.client else None,
+        ip_address=client_address(request),
     )
     return chatbot
 
@@ -111,7 +112,7 @@ def delete_chatbot(
         db, action="chatbot.deleted", user_id=user.id,
         organization_id=user.organization_id,
         details={"chatbot_id": str(chatbot_id)},
-        ip_address=request.client.host if request.client else None,
+        ip_address=client_address(request),
     )
     return None
 
@@ -132,8 +133,8 @@ def stream_chatbot_message(
     """
     from fastapi.responses import StreamingResponse
 
-    from app.core.pipeline.response_pipeline import ResponsePipeline, sse_wrap
-    from app.models import ChatSession, Organization, Policy
+    from app.core.pipeline.response_pipeline import ResponsePipeline, sse_wrap, store_reply
+    from app.models import ChatSession, Message, Organization, Policy
 
     chatbot = _get_chatbot(db, chatbot_id, user)
     org = db.query(Organization).filter(Organization.id == user.organization_id).first()
@@ -146,6 +147,8 @@ def stream_chatbot_message(
         metadata_={"channel": "playground"},
     )
     db.add(session)
+    db.flush()
+    db.add(Message(session_id=session.id, role="user", content=payload.content))
     db.commit()
 
     policies = (
@@ -163,15 +166,19 @@ def stream_chatbot_message(
     pipeline = ResponsePipeline()
     return StreamingResponse(
         sse_wrap(
-            pipeline.run_stream(
-                query=payload.content,
-                session_id=str(session.id),
-                organization_id=str(user.organization_id),
-                chatbot_id=str(chatbot.id),
-                behaviour=chatbot.behaviour,
-                db=db,
-                policies=policies,
-                reranker_enabled=reranker_enabled,
+            store_reply(
+                pipeline.run_stream(
+                    query=payload.content,
+                    session_id=str(session.id),
+                    organization_id=str(user.organization_id),
+                    chatbot_id=str(chatbot.id),
+                    behaviour=chatbot.behaviour,
+                    db=db,
+                    policies=policies,
+                    reranker_enabled=reranker_enabled,
+                ),
+                db,
+                session.id,
             )
         ),
         media_type="text/event-stream",

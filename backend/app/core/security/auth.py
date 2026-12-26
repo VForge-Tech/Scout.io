@@ -2,19 +2,25 @@ from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
 import bcrypt
-from jose import JWTError, jwt
+import jwt
 
 from app.core.config import get_settings
 
 settings = get_settings()
 
 
+def _bcrypt_input(password: str) -> bytes:
+    # bcrypt reads 72 bytes. Version 5 raises on longer input instead of
+    # ignoring the rest, so keep the earlier behaviour for existing hashes.
+    return password.encode("utf-8")[:72]
+
+
 def hash_password(password: str) -> str:
-    return bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
+    return bcrypt.hashpw(_bcrypt_input(password), bcrypt.gensalt()).decode("utf-8")
 
 
 def verify_password(plain: str, hashed: str) -> bool:
-    return bcrypt.checkpw(plain.encode("utf-8"), hashed.encode("utf-8"))
+    return bcrypt.checkpw(_bcrypt_input(plain), hashed.encode("utf-8"))
 
 
 def create_access_token(
@@ -55,6 +61,6 @@ def create_refresh_token(
 
 def decode_token(token: str) -> dict | None:
     try:
-        return jwt.decode(token, settings.jwt_secret, algorithms=["HS256"])
-    except JWTError:
+        return jwt.decode(token, settings.jwt_secret, algorithms=["HS256"], leeway=10)
+    except jwt.PyJWTError:
         return None

@@ -2,21 +2,32 @@
 
 import logging
 import os
-from functools import lru_cache
+from pathlib import Path
 from typing import Any, Optional
 
 import hvac
 from dotenv import load_dotenv
 
-# Load .env into the process environment BEFORE any os.getenv() fallback reads
-# run. The secret manager and Settings.__init__ run before pydantic-settings'
-# own env_file handling, so without this the .env values are invisible.
-#
-# override=True: the .env file is the source of truth for local dev. Without
-# this, a stale DATABASE_URL left in a shell session (e.g. sqlite:///...) would
-# silently shadow the Postgres URL in .env, because python-dotenv does not
-# overwrite already-set environment variables by default.
-load_dotenv(override=True)
+BACKEND_ROOT = Path(__file__).resolve().parents[2]
+
+
+def load_env_file() -> bool:
+    """Load ``backend/.env`` for local development.
+
+    Only that one file is considered: python-dotenv's default search walks up
+    through parent folders and can pick up another checkout's file. Variables
+    already set in the environment win, so ``DATABASE_URL=... alembic upgrade
+    head`` acts on the database that was named.
+    """
+    if os.getenv("SCOUT_DOTENV", "on").lower() in {"off", "0", "false"}:
+        return False
+    if os.getenv("DEPLOYMENT_ENV", "development") == "production":
+        return False
+    return load_dotenv(BACKEND_ROOT / ".env", override=False)
+
+
+# Must happen before any os.getenv() below or in Settings.
+load_env_file()
 
 logger = logging.getLogger(__name__)
 
@@ -70,7 +81,6 @@ class VaultClient:
         """
         try:
             client = self._get_client()
-            full_path = f"{self.mount_point}/data/{path}"
             response = client.secrets.kv.v2.read_secret_version(path=path, mount_point=self.mount_point)
 
             data = response["data"]["data"]
@@ -186,7 +196,8 @@ class SecretManager:
         # Try Vault first if available
         if vault_available:
             vault_path = self._vault_path(key)
-            value = self.vault.read_secret(vault_path)
+            # Each secret is stored as {"value": ...}; see environment-setup.md.
+            value = self.vault.read_secret(vault_path, key="value")
             if value is not None:
                 self._cache[key] = value
                 return value

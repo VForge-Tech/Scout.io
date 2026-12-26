@@ -4,14 +4,11 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from slowapi import _rate_limit_exceeded_handler
-from slowapi.errors import RateLimitExceeded
-from slowapi.middleware import SlowAPIMiddleware
+from fastapi.responses import JSONResponse
 
 from app.api.router import api_router
 from app.core.config import get_settings
 from app.core.middleware import RequestSizeLimitMiddleware, SecurityHeadersMiddleware
-from app.core.rate_limit import limiter
 from app.core.secrets import init_secret_manager
 
 settings = get_settings()
@@ -34,8 +31,15 @@ init_secret_manager(
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     from app.core.logging_config import setup_logging
+    from app.core.metrics import start_sampler, stop_sampler
+
+    from app.db.session import check_database_role
+
     setup_logging()
+    check_database_role(_deployment_env)
+    start_sampler()
     yield
+    stop_sampler()
 
 
 app = FastAPI(
@@ -47,14 +51,6 @@ app = FastAPI(
     redoc_url="/redoc",
 )
 
-# Rate limiting
-from slowapi import Limiter
-from slowapi.util import get_remote_address
-
-app.state.limiter = limiter
-app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
-app.add_middleware(SlowAPIMiddleware)
-
 # Security: Request size limit (10 MB)
 app.add_middleware(RequestSizeLimitMiddleware, max_size=10 * 1024 * 1024)
 
@@ -65,7 +61,7 @@ app.add_middleware(SecurityHeadersMiddleware)
 from app.core.tracing import setup_tracing
 setup_tracing(app)
 
-# Metrics (/metrics + request metrics middleware + background sampler)
+# Metrics (/metrics + request metrics middleware)
 from app.core.metrics import setup_metrics
 setup_metrics(app)
 
@@ -89,9 +85,9 @@ async def health_check():
 
 
 @app.get("/health/ready")
-async def readiness_check():
-    from app.core.health import check_dependencies
+def readiness_check():
+    """503 when a required dependency is down, so load balancers skip this replica."""
+    from app.core.health import readiness
 
-    services = check_dependencies()
-    all_ok = all(v == "ok" for v in services.values())
-    return {"status": "healthy" if all_ok else "degraded", "services": services}
+    status_code, body = readiness()
+    return JSONResponse(body, status_code=status_code)

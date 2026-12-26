@@ -24,7 +24,9 @@ scripts/setup_env.sh
 This creates (only if missing) four files:
 
 - `.env` (root — global, mostly documentation + Vault hints)
-- `backend/.env` — the file that actually configures the backend
+- `backend/.env` — the file that actually configures the backend. Variables
+  already set in the shell or container win over it. It is not read when
+  `DEPLOYMENT_ENV=production` or `SCOUT_DOTENV=off`
 - `frontend/.env` — `NEXT_PUBLIC_API_URL` / `NEXT_PUBLIC_WS_URL`
 - `widget/.env` — `SCOUT_API_URL` / `SCOUT_WS_URL`
 
@@ -45,11 +47,16 @@ The complete reference is `backend/.env.example`. Key groups:
 In production, secrets are stored in HashiCorp Vault and fetched at startup.
 `.env` files only carry non-secret configuration and local dev defaults.
 
-Path convention: `secret/scout-io/<environment>/<key>`
+Path convention: `secret/scout-io/<environment>/<key>`, with the secret stored
+under the field `value`.
 
 Required secrets per environment:
 
-- `database_url`, `redis_url`, `qdrant_url`, `qdrant_api_key` (optional)
+- `database_url`: the application role, which must not be a superuser or have
+  `BYPASSRLS` (production refuses to start with one)
+- `migration_database_url`: the owner role, for `scripts/migrate.py`, which also
+  creates the application role named in `database_url`
+- `redis_url`, `qdrant_url`, `qdrant_api_key` (optional)
 - `jwt_secret` (min 32 chars; generate with `openssl rand -base64 32`)
 - `celery_broker_url`, `celery_result_backend`
 
@@ -68,10 +75,10 @@ environment variables directly — Vault is optional in development. See
 ### LLM providers & model tiers
 
 ```env
-FAST_LLM_MODEL=gpt-3.5-turbo
-BALANCED_LLM_MODEL=gpt-4o-mini
-ACCURATE_LLM_MODEL=gpt-4o
-FALLBACK_MODELS=["claude-3-haiku-20240307", "gemini/gemini-1.5-flash"]
+FAST_LLM_MODEL=gpt-6-luna
+BALANCED_LLM_MODEL=gpt-6-luna
+ACCURATE_LLM_MODEL=gpt-6.2-sol
+FALLBACK_MODELS=["claude-haiku-5-5", "gemini/gemini-3.5-flash-lite"]
 EMBEDDING_MODEL=text-embedding-3-small
 EMBEDDING_DIMENSION=1536
 ```
@@ -98,6 +105,12 @@ REDIS_OPTIMIZATION_CACHE_TTL=600
 CORS_ORIGINS=["http://localhost:3000", "http://localhost:3001", "http://localhost:8000"]
 RATE_LIMIT_PER_IP=100/minute
 RATE_LIMIT_PER_ORG=1000/minute
+RATE_LIMIT_PER_SESSION=20/minute
+RATE_LIMIT_LOGIN=20/minute
+# Proxies in front of the API that append to X-Forwarded-For (nginx here: 1).
+# With 0, everyone behind a proxy shares one limit. Never set it too high:
+# callers could then invent their address.
+TRUSTED_PROXY_COUNT=0
 ```
 
 ### Feature flags

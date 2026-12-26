@@ -22,7 +22,7 @@ celery_app.conf.result_backend_timeout = 2
 
 @celery_app.task
 def aggregate_daily_analytics(target_date_str: str | None = None):
-    from app.db.session import SessionLocal
+    from app.db.session import SessionLocal, bind_platform
     from app.models import (
         ChatSession,
         DailyAnalytics,
@@ -38,6 +38,7 @@ def aggregate_daily_analytics(target_date_str: str | None = None):
         target_date = (datetime.now(timezone.utc) - timedelta(days=1)).date()
 
     db = SessionLocal()
+    bind_platform(db)  # beat and broker messages carry no user
     try:
         orgs = db.query(ChatSession.organization_id).distinct().all()
 

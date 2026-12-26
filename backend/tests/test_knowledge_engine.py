@@ -29,17 +29,8 @@ def engine(mock_qdrant, mock_embeddings):
     return KnowledgeEngine()
 
 
-def test_index_chunks(engine, mock_qdrant):
-    chunks = [
-        ("chunk1 text", {"source_id": "src1", "organization_id": "org1", "chatbot_id": "bot1", "chunk_index": 0}),
-        ("chunk2 text", {"source_id": "src1", "organization_id": "org1", "chatbot_id": "bot1", "chunk_index": 1}),
-    ]
-    engine.index_chunks(chunks)
-    assert mock_qdrant.upsert.called
-
-
 def test_retrieve_with_filters(engine, mock_qdrant):
-    mock_qdrant.search.return_value = [
+    mock_qdrant.query_points.return_value.points = [
         MagicMock(
             id=1,
             score=0.95,
@@ -57,7 +48,7 @@ def test_retrieve_with_filters(engine, mock_qdrant):
 
 
 def test_retrieve_empty_results(engine, mock_qdrant):
-    mock_qdrant.search.return_value = []
+    mock_qdrant.query_points.return_value.points = []
     results = engine.retrieve(
         query="no match",
         organization_id="org1",
@@ -94,7 +85,7 @@ def test_filter_by_policy_content_filter(engine):
 
 
 def test_retrieve_formatted_context(engine, mock_qdrant):
-    mock_qdrant.search.return_value = [
+    mock_qdrant.query_points.return_value.points = [
         MagicMock(
             id=1,
             score=0.95,

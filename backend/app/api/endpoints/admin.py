@@ -5,6 +5,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_db_admin, get_db_with_org, require_admin, require_platform_admin
+from app.core.rate_limit import client_address
 from app.domain.offboarding import OffboardingService
 from scripts.seed_demo import seed_demo
 from app.models import (
@@ -76,7 +77,7 @@ def update_organization(
         user_id=admin.id,
         organization_id=org_id,
         details={"changes": payload},
-        ip_address=request.client.host if request.client else None,
+        ip_address=client_address(request),
     )
 
     return {"status": "updated", "organization_id": str(org.id)}
@@ -101,7 +102,7 @@ def delete_organization(
         action="org_deleted",
         user_id=admin.id,
         organization_id=org_id,
-        ip_address=request.client.host if request.client else None,
+        ip_address=client_address(request),
     )
 
     db.delete(org)
@@ -139,7 +140,7 @@ def begin_org_offboard(
         user_id=admin.id,
         organization_id=org_id,
         details={"organization_name": org.name},
-        ip_address=request.client.host if request.client else None,
+        ip_address=client_address(request),
     )
 
     return preview
@@ -176,7 +177,7 @@ def confirm_org_offboard(
     return service.execute(
         org,
         admin_id=admin.id,
-        ip_address=request.client.host if request.client else None,
+        ip_address=client_address(request),
     )
 
 
@@ -229,7 +230,7 @@ def update_system_config(
     create_audit_log(
         db, action="system_config.updated", user_id=admin.id,
         details={"key": key, "value": payload},
-        ip_address=request.client.host if request.client else None,
+        ip_address=client_address(request),
     )
 
     return {"key": key, "value": payload}
@@ -274,39 +275,17 @@ def system_health(
     db: Session = Depends(get_db_admin),
     admin: User = Depends(require_platform_admin),
 ):
-    import redis
+    from app.core.health import check_dependencies
 
-    from app.core.config import get_settings
-
-    settings = get_settings()
-    services = {}
-
-    # Database
-    try:
-        db.execute(db.bind.text("SELECT 1"))
-        services["database"] = {"status": "healthy"}
-    except Exception as e:
-        services["database"] = {"status": "unhealthy", "error": str(e)}
-
-    # Redis
-    try:
-        r = redis.from_url(settings.redis_url)
-        r.ping()
-        r.close()
-        services["redis"] = {"status": "healthy"}
-    except Exception as e:
-        services["redis"] = {"status": "unhealthy", "error": str(e)}
-
-    # Qdrant
-    try:
-        from qdrant_client import QdrantClient
-
-        qdrant = QdrantClient(url=settings.qdrant_url)
-        qdrant.get_collections()
-        services["qdrant"] = {"status": "healthy"}
-    except Exception as e:
-        services["qdrant"] = {"status": "unhealthy", "error": str(e)}
-
+    services = {
+        name: (
+            {"status": "healthy"}
+            if state in ("ok", "skipped")
+            else {"status": "unhealthy", "error": state}
+        )
+        for name, state in check_dependencies().items()
+        if name != "self"
+    }
     all_healthy = all(s["status"] == "healthy" for s in services.values())
 
     return {"status": "healthy" if all_healthy else "degraded", "services": services}
@@ -317,25 +296,10 @@ def seed_demo_data(
     request: Request,
     admin: User = Depends(require_platform_admin),
 ):
-    """Run demo data seeding (platform admin only)."""
-    from app.db.session import SessionLocal
-    db = SessionLocal()
-    try:
-        result = seed_demo(db)
-        return {"status": "seeded", "details": result}
-    finally:
-        db.close()
+    """Seed the demo organization. The password is returned only when it is created."""
+    from app.db.session import platform_session
 
-
-@router.post("/seed-public")
-def seed_demo_public(
-    request: Request,
-):
-    """Run demo data seeding (public - for initial setup only)."""
-    from app.db.session import SessionLocal
-    db = SessionLocal()
-    try:
+    with platform_session() as db:
         result = seed_demo(db)
-        return {"status": "seeded", "details": result}
-    finally:
-        db.close()
+    return {"status": "seeded", "details": result}
+

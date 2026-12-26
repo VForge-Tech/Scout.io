@@ -11,7 +11,8 @@
 # missing from Vault.
 #
 # Secrets to provision in the staging Vault (see docs/operations/staging-deployment.md):
-#   secret/scout-io/staging/database_url
+#   secret/scout-io/staging/database_url             (application role)
+#   secret/scout-io/staging/migration_database_url   (owner role, migrations only)
 #   secret/scout-io/staging/redis_url
 #   secret/scout-io/staging/qdrant_url
 #   secret/scout-io/staging/qdrant_api_key
@@ -76,16 +77,19 @@ services:
 
   backend:
     build:
-      context: ../backend
-      dockerfile: Dockerfile
+      context: ..
+      dockerfile: backend/Dockerfile
     image: ghcr.io/${IMAGE_NAMESPACE:-scout-io}/backend:${IMAGE_TAG:-latest}
     environment:
+      - UPLOAD_DIR=/data/uploads
       - DEPLOYMENT_ENV=staging
       - DEBUG=false
+      - TRUSTED_PROXY_COUNT=1
       - VAULT_ADDR=http://vault:8200
       - VAULT_TOKEN=${STAGING_VAULT_TOKEN:-staging-root-token}
       # Env fallbacks used when a secret isn't in Vault (Vault not required in staging)
-      - DATABASE_URL=postgresql://${STAGING_POSTGRES_USER:-scout}:${STAGING_POSTGRES_PASSWORD:-staging-changeme}@postgres:5432/${STAGING_POSTGRES_DB:-scout_staging}
+      - DATABASE_URL=postgresql://scout_app:${STAGING_APP_DB_PASSWORD:-staging-app-changeme}@postgres:5432/${STAGING_POSTGRES_DB:-scout_staging}
+      - MIGRATION_DATABASE_URL=postgresql://${STAGING_POSTGRES_USER:-scout}:${STAGING_POSTGRES_PASSWORD:-staging-changeme}@postgres:5432/${STAGING_POSTGRES_DB:-scout_staging}
       - REDIS_URL=redis://redis:6379/0
       - QDRANT_URL=http://qdrant:6333
       - CELERY_BROKER_URL=redis://redis:6379/1
@@ -93,6 +97,8 @@ services:
       - JWT_SECRET=${STAGING_JWT_SECRET:-staging-jwt-secret-min-32-chars-long!!}
       - BILLING_ENABLED=true
       - CORS_ORIGINS=${STAGING_CORS_ORIGINS:-["https://staging.scout.io"]}
+    volumes:
+      - staging_uploads:/data/uploads
     depends_on:
       postgres:
         condition: service_healthy
@@ -114,8 +120,8 @@ services:
 
   frontend:
     build:
-      context: ../frontend
-      dockerfile: Dockerfile
+      context: ..
+      dockerfile: frontend/Dockerfile
       args:
         NEXT_PUBLIC_API_URL: ${STAGING_API_URL:-https://staging.scout.io}
         NEXT_PUBLIC_WS_URL: ${STAGING_WS_URL:-wss://staging.scout.io/ws}
@@ -139,19 +145,22 @@ services:
 
   celery_worker:
     build:
-      context: ../backend
-      dockerfile: Dockerfile
+      context: ..
+      dockerfile: backend/Dockerfile
     image: ghcr.io/${IMAGE_NAMESPACE:-scout-io}/backend:${IMAGE_TAG:-latest}
     command: celery -A app.tasks.embedding_tasks.celery_app worker --loglevel=info
     environment:
+      - UPLOAD_DIR=/data/uploads
       - DEPLOYMENT_ENV=staging
       - VAULT_ADDR=http://vault:8200
       - VAULT_TOKEN=${STAGING_VAULT_TOKEN:-staging-root-token}
-      - DATABASE_URL=postgresql://${STAGING_POSTGRES_USER:-scout}:${STAGING_POSTGRES_PASSWORD:-staging-changeme}@postgres:5432/${STAGING_POSTGRES_DB:-scout_staging}
+      - DATABASE_URL=postgresql://scout_app:${STAGING_APP_DB_PASSWORD:-staging-app-changeme}@postgres:5432/${STAGING_POSTGRES_DB:-scout_staging}
       - REDIS_URL=redis://redis:6379/0
       - QDRANT_URL=http://qdrant:6333
       - CELERY_BROKER_URL=redis://redis:6379/1
       - CELERY_RESULT_BACKEND=redis://redis:6379/1
+    volumes:
+      - staging_uploads:/data/uploads
     depends_on:
       redis:
         condition: service_healthy
@@ -168,15 +177,15 @@ services:
 
   celery_billing_worker:
     build:
-      context: ../backend
-      dockerfile: Dockerfile
+      context: ..
+      dockerfile: backend/Dockerfile
     image: ghcr.io/${IMAGE_NAMESPACE:-scout-io}/backend:${IMAGE_TAG:-latest}
     command: celery -A app.tasks.billing_tasks.celery_app worker --loglevel=info
     environment:
       - DEPLOYMENT_ENV=staging
       - VAULT_ADDR=http://vault:8200
       - VAULT_TOKEN=${STAGING_VAULT_TOKEN:-staging-root-token}
-      - DATABASE_URL=postgresql://${STAGING_POSTGRES_USER:-scout}:${STAGING_POSTGRES_PASSWORD:-staging-changeme}@postgres:5432/${STAGING_POSTGRES_DB:-scout_staging}
+      - DATABASE_URL=postgresql://scout_app:${STAGING_APP_DB_PASSWORD:-staging-app-changeme}@postgres:5432/${STAGING_POSTGRES_DB:-scout_staging}
       - REDIS_URL=redis://redis:6379/0
       - QDRANT_URL=http://qdrant:6333
       - CELERY_BROKER_URL=redis://redis:6379/1
@@ -197,15 +206,15 @@ services:
 
   celery_beat:
     build:
-      context: ../backend
-      dockerfile: Dockerfile
+      context: ..
+      dockerfile: backend/Dockerfile
     image: ghcr.io/${IMAGE_NAMESPACE:-scout-io}/backend:${IMAGE_TAG:-latest}
     command: celery -A app.tasks.analytics_tasks.celery_app beat --loglevel=info
     environment:
       - DEPLOYMENT_ENV=staging
       - VAULT_ADDR=http://vault:8200
       - VAULT_TOKEN=${STAGING_VAULT_TOKEN:-staging-root-token}
-      - DATABASE_URL=postgresql://${STAGING_POSTGRES_USER:-scout}:${STAGING_POSTGRES_PASSWORD:-staging-changeme}@postgres:5432/${STAGING_POSTGRES_DB:-scout_staging}
+      - DATABASE_URL=postgresql://scout_app:${STAGING_APP_DB_PASSWORD:-staging-app-changeme}@postgres:5432/${STAGING_POSTGRES_DB:-scout_staging}
       - REDIS_URL=redis://redis:6379/0
       - QDRANT_URL=http://qdrant:6333
       - CELERY_BROKER_URL=redis://redis:6379/1
@@ -221,15 +230,15 @@ services:
 
   celery_billing_beat:
     build:
-      context: ../backend
-      dockerfile: Dockerfile
+      context: ..
+      dockerfile: backend/Dockerfile
     image: ghcr.io/${IMAGE_NAMESPACE:-scout-io}/backend:${IMAGE_TAG:-latest}
     command: celery -A app.tasks.billing_tasks.celery_app beat --loglevel=info
     environment:
       - DEPLOYMENT_ENV=staging
       - VAULT_ADDR=http://vault:8200
       - VAULT_TOKEN=${STAGING_VAULT_TOKEN:-staging-root-token}
-      - DATABASE_URL=postgresql://${STAGING_POSTGRES_USER:-scout}:${STAGING_POSTGRES_PASSWORD:-staging-changeme}@postgres:5432/${STAGING_POSTGRES_DB:-scout_staging}
+      - DATABASE_URL=postgresql://scout_app:${STAGING_APP_DB_PASSWORD:-staging-app-changeme}@postgres:5432/${STAGING_POSTGRES_DB:-scout_staging}
       - REDIS_URL=redis://redis:6379/0
       - QDRANT_URL=http://qdrant:6333
       - CELERY_BROKER_URL=redis://redis:6379/1
@@ -244,6 +253,7 @@ services:
     restart: always
 
 volumes:
+  staging_uploads:
   staging_postgres_data:
   staging_redis_data:
   staging_qdrant_data:

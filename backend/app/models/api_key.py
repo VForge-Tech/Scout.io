@@ -18,7 +18,8 @@ class ApiKey(Base):
     )
     name = Column(String(255), nullable=False)
     key_prefix = Column(String(8), nullable=False)
-    key_hash = Column(String(255), nullable=False)
+    key_sha256 = Column(String(64), nullable=True, unique=True, index=True)
+    key_hash = Column(String(255), nullable=True)  # bcrypt, only on keys from before key_sha256
     last_used_at = Column(DateTime(timezone=True), nullable=True)
     expires_at = Column(DateTime(timezone=True), nullable=False)
     is_active = Column(Boolean, default=True)

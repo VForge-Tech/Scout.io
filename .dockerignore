@@ -1,0 +1,22 @@
+# The images are built from the repository root, so this is the file that keeps
+# secrets and local state out of them.
+.git
+.github
+.claude
+**/.env
+**/.env.*
+!**/.env.example
+**/node_modules
+**/.next
+**/out
+**/dist
+**/__pycache__
+**/*.py[cod]
+**/.venv
+**/venv
+**/.pytest_cache
+**/*.db
+**/*.tsbuildinfo
+backend/tests
+docs
+load-tests

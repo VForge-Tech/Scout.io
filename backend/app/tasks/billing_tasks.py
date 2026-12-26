@@ -123,12 +123,13 @@ def aggregate_usage_billing(period: str | None = None):
 
     from app.core.billing.limits import resolve_plan
     from app.core.billing.pricing import overage_amount_paise
-    from app.db.session import SessionLocal
+    from app.db.session import SessionLocal, bind_platform
     from app.models import AnalyticsEvent, LLMUsage, Organization, UsageBillingRecord
 
     period_start, period_end, period_key = _month_bounds(period)
 
     db = SessionLocal()
+    bind_platform(db)  # beat and broker messages carry no user
     try:
         org_ids = db.query(LLMUsage.organization_id).distinct().all()
         results = []

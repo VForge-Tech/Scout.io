@@ -36,7 +36,9 @@ What the installer does:
    syncs its knowledge source through the real ingestion pipeline).
 7. Prints the demo login and opens the dashboard.
 
-Demo login: `demo@scout.io` / `DemoPass123!` — Dashboard http://localhost:3000,
+Demo login: `demo@scout.io` with the password the installer prints. It is
+generated for each install; run `python scripts/seed_demo.py --reset-password` in
+the backend container for a new one. Dashboard http://localhost:3000,
 API docs http://localhost:8000/docs.
 
 To use real LLM/embedding providers, add `OPENAI_API_KEY=...` (and/or
@@ -69,11 +71,12 @@ fallbacks):
 
 ```bash
 cd backend
-python -m pytest tests/ -v --tb=short
+uv pip install -r requirements.txt -r requirements-dev.txt
+python -m pytest tests -q -n auto
 ```
 
-The current suite is **233 passing, 8 skipped** (the skipped tests are
-Postgres-only RLS tests). Coverage includes auth, orgs/users, chatbots,
+Tests ignore `backend/.env`. Current results are in
+[the status page](../plan/STATUS.md). Coverage includes auth, orgs/users, chatbots,
 policies, knowledge sources, widget API, admin, developer portal, the AI/RAG
 pipeline (including SSE streaming), validation/sanitization, analytics, MFA,
 billing, RLS, health checks, onboarding, and load-test hooks.

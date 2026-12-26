@@ -1,4 +1,6 @@
-from uuid import UUID
+import hashlib
+from collections import Counter
+from uuid import UUID, uuid5
 
 from app.core.config import get_settings
 from app.core.knowledge.embeddings import EmbeddingService
@@ -9,6 +11,8 @@ from app.core.metrics import RERANKER_FALLBACKS
 from app.models import Policy
 
 settings = get_settings()
+
+CHUNK_NAMESPACE = UUID("6f1c0a52-7d0e-4d5b-9b63-0d0f3c1e8a11")
 
 
 class KnowledgeEngine:
@@ -40,11 +44,27 @@ class KnowledgeEngine:
             self.store = QdrantStore(embedding_service=embedding_service)
         self.reranker = reranker_client or RerankerClient()
 
-    def index_chunks(
+    def replace_source(
         self,
-        chunks: list[tuple[str, dict]],
-    ):
-        self.store.index_chunks(chunks)
+        source_id: str | UUID,
+        organization_id: str | UUID,
+        texts: list[str],
+        metadata: dict | None = None,
+    ) -> None:
+        """Make the index hold exactly ``texts`` for this source.
+
+        Chunk ids come from the source, the content and the embedding model, so
+        running it again changes nothing and only new text is embedded.
+        """
+        seen: Counter[str] = Counter()
+        chunks = []
+        for index, body in enumerate(texts):
+            digest = hashlib.sha256(body.encode("utf-8")).hexdigest()
+            seen[digest] += 1
+            model = f"{self.embedding_service.model}:{self.embedding_service.dimensions}"
+            chunk_id = uuid5(CHUNK_NAMESPACE, f"{source_id}|{model}|{digest}|{seen[digest]}")
+            chunks.append((str(chunk_id), body, {**(metadata or {}), "chunk_index": index}))
+        self.store.replace_source(str(source_id), str(organization_id), chunks)
 
     def retrieve(
         self,

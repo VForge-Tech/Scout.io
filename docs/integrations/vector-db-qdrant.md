@@ -4,6 +4,21 @@
 > the vector-db reference. For the retrieval architecture end to end, see the
 > Knowledge Engine section of `docs/architecture/system-architecture.md`.
 
+## Indexing
+
+`KnowledgeEngine.replace_source()` makes the index hold exactly the current
+chunks of a source, for both stores. A chunk's id is derived from the source, its
+text and the embedding model, so a repeated or concurrent sync adds no
+duplicates and embeds only new text. Stale chunks are removed after the new ones
+are written. Every search requires an organization. Deleting a source deletes
+its vectors first and fails with 503 if the store is down.
+
+pgvector's table, `knowledge_vectors`, has forced row-level security. Changing
+`EMBEDDING_DIMENSION` needs a new table or collection and a full re-index.
+
+Collections indexed before this change used colliding point ids. Sync every
+source again after upgrading; old points of a source are removed by its sync.
+
 ## Reranking service (merged from implementation report)
 
 ## Summary

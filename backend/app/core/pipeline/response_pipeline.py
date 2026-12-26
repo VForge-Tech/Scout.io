@@ -1,3 +1,5 @@
+import hashlib
+import json
 import logging
 import re
 import time
@@ -24,10 +26,36 @@ settings = get_settings()
 
 def sse_wrap(events):
     """Encode pipeline event dicts into Server-Sent-Events ``data:`` frames."""
-    import json
-
     for event in events:
         yield f"data: {json.dumps(event)}\n\n"
+
+
+def store_reply(events, db: Session, session_id: UUID):
+    """Pass stream events through and save the finished reply with its usage row."""
+    from app.models import Message
+
+    for event in events:
+        if event["type"] == "done":
+            db.add(Message(session_id=session_id, role="assistant", content=event["reply"]))
+            db.commit()
+        yield event
+
+
+GROUNDING_REMINDER = (
+    "Your previous draft was not supported by the knowledge base. Answer the question "
+    "again using only the information above. If it is not covered there, say so."
+)
+
+
+def _variant(
+    behaviour: str, policies: list[Policy] | None, reranker_enabled: bool | None
+) -> str:
+    """Fingerprint of the settings an answer depends on, for cache keys."""
+    rules = sorted(
+        json.dumps([p.policy_type, p.rules], sort_keys=True, default=str) for p in policies or []
+    )
+    raw = json.dumps([behaviour, reranker_enabled, rules])
+    return hashlib.sha256(raw.encode()).hexdigest()[:16]
 
 
 class ResponsePipeline:
@@ -45,6 +73,7 @@ class ResponsePipeline:
     ):
         self.knowledge = knowledge_engine or KnowledgeEngine()
         self.ai = ai_router or AIRouter()
+        self._fixed_router = ai_router is not None
         self.session_memory = session_memory or SessionMemory()
         self.knowledge_memory = knowledge_memory or KnowledgeMemory()
         self.org_memory = org_memory or OrganizationalMemory()
@@ -145,6 +174,7 @@ class ResponsePipeline:
         chatbot_id_str: str | None,
         policies: list[Policy] | None,
         reranker_enabled: bool | None,
+        behaviour: str = "balanced",
     ) -> dict:
         """Run the pre-generation stages shared by run() and run_stream().
 
@@ -154,16 +184,28 @@ class ResponsePipeline:
         in milliseconds.
         """
         timings: dict[str, float] = {}
+        if not self._fixed_router and self.ai.behaviour != behaviour:
+            self.ai = AIRouter(behaviour)
+        variant = _variant(behaviour, policies, reranker_enabled)
 
         _t0 = time.perf_counter()
-        cached = self.opt_memory.get_cached_response(query, org_id_str)
+        # A follow-up depends on the conversation, so only an opening question
+        # may reuse, or leave behind, a cached answer.
+        opening = not self.session_memory.get_history(session_id)
+        cached = (
+            self.opt_memory.get_cached_response(query, org_id_str, chatbot_id_str, variant)
+            if opening
+            else None
+        )
         timings["cache_lookup"] = (time.perf_counter() - _t0) * 1000
         if cached:
+            self.session_memory.add_message(session_id, "user", query)
+            self.session_memory.add_message(session_id, "assistant", cached)
             return {"cached": True, "reply": cached, "timings": timings}
 
         _t0 = time.perf_counter()
         retrieved_chunks = self.knowledge_memory.get_cached_chunks(
-            query, org_id_str, chatbot_id_str
+            query, org_id_str, chatbot_id_str, variant
         )
         timings["knowledge_cache_lookup"] = (time.perf_counter() - _t0) * 1000
 
@@ -179,7 +221,7 @@ class ResponsePipeline:
             timings["retrieval"] = (time.perf_counter() - _t0) * 1000
             _t0 = time.perf_counter()
             self.knowledge_memory.cache_chunks(
-                query, org_id_str, retrieved_chunks, chatbot_id_str
+                query, org_id_str, retrieved_chunks, chatbot_id_str, variant
             )
             timings["knowledge_cache_write"] = (time.perf_counter() - _t0) * 1000
         else:
@@ -196,7 +238,7 @@ class ResponsePipeline:
         timings["context_build"] = (time.perf_counter() - _t0) * 1000
 
         _t0 = time.perf_counter()
-        messages = self.session_memory.build_context(session_id, context)
+        messages = self.session_memory.build_context(session_id, context, question=query)
 
         self.session_memory.add_message(session_id, "user", query)
         timings["session_memory"] = (time.perf_counter() - _t0) * 1000
@@ -206,7 +248,14 @@ class ResponsePipeline:
             "messages": messages,
             "retrieved_chunks": retrieved_chunks,
             "timings": timings,
+            "variant": variant,
+            "opening": opening,
         }
+
+    def _remember(self, prep: dict, query: str, org_id: str, chatbot_id: str | None, reply: str):
+        """Cache a finished answer. Apologies for an outage are not answers."""
+        if prep["opening"] and getattr(self.ai, "last_usage", None):
+            self.opt_memory.cache_response(query, org_id, reply, chatbot_id, prep["variant"])
 
     def run(
         self,
@@ -225,7 +274,7 @@ class ResponsePipeline:
         timings: dict[str, float] = {}
 
         prep = self._prepare_context(
-            query, session_id, org_id_str, chatbot_id_str, policies, reranker_enabled
+            query, session_id, org_id_str, chatbot_id_str, policies, reranker_enabled, behaviour
         )
         timings.update(prep["timings"])
         if prep["cached"]:
@@ -246,11 +295,9 @@ class ResponsePipeline:
 
         if not is_valid:
             logger.warning("Response validation failed: %s", issues)
-            messages_no_context = [
-                {"role": "system", "content": "You are Scout, an AI assistant."},
-                {"role": "user", "content": query},
-            ]
-            reply = self.ai.generate(messages_no_context)
+            # Ask once more with the same context. Dropping it here would invite
+            # exactly the invented answer the check exists to prevent.
+            reply = self.ai.generate([*messages, {"role": "system", "content": GROUNDING_REMINDER}])
             self._record_usage(db, org_id_str, chatbot_id_str)
         timings["validation"] = (time.perf_counter() - _t0) * 1000
 
@@ -271,7 +318,8 @@ class ResponsePipeline:
 
         self.session_memory.add_message(session_id, "assistant", reply)
 
-        self.opt_memory.cache_response(query, org_id_str, reply)
+        if is_safe and post_safe:
+            self._remember(prep, query, org_id_str, chatbot_id_str, reply)
         timings["postprocess"] = (time.perf_counter() - _t0) * 1000
 
         timings["total"] = sum(v for v in timings.values())
@@ -312,7 +360,7 @@ class ResponsePipeline:
         chatbot_id_str = str(chatbot_id) if chatbot_id else None
 
         prep = self._prepare_context(
-            query, session_id, org_id_str, chatbot_id_str, policies, reranker_enabled
+            query, session_id, org_id_str, chatbot_id_str, policies, reranker_enabled, behaviour
         )
         timings = prep["timings"]
         yield {"type": "meta", "session_id": session_id}
@@ -360,6 +408,9 @@ class ResponsePipeline:
             notice = "Response did not pass safety filters."
         reply = self.sanitizer.sanitize(reply)
 
+        if not (notice or stream_error):
+            self._remember(prep, query, org_id_str, chatbot_id_str, reply)
+
         usage = getattr(self.ai, "last_usage", None) or {}
         usage["time_to_first_token_ms"] = round(ttft or 0, 2)
         usage["total_latency_ms"] = round(total_latency_ms, 2)
@@ -367,7 +418,6 @@ class ResponsePipeline:
         self._record_usage(db, org_id_str, chatbot_id_str)
 
         self.session_memory.add_message(session_id, "assistant", reply)
-        self.opt_memory.cache_response(query, org_id_str, reply)
 
         from app.core.metrics import LLM_TIME_TO_FIRST_TOKEN, LLM_TOTAL_LATENCY
 

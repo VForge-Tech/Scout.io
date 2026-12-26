@@ -115,7 +115,7 @@ The script:
 5. Copies the snapshot into the qdrant container's `/qdrant/snapshots/`,
    deletes any existing collection (recover refuses to overwrite), then
    `PUT /collections/{name}/snapshots/recover` with `file://` location.
-6. Runs `alembic upgrade head` (schema migrations newer than the backup) if the
+6. Runs `python scripts/migrate.py` (schema migrations newer than the backup) if the
    compose file has a `backend` service.
 7. Brings up the full stack and reports completion.
 
