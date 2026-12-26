@@ -25,10 +25,19 @@ class Sanitizer:
             (r'(?<![a-zA-Z0-9])sk[.:|][a-zA-Z0-9]{8,}(?![a-zA-Z0-9])', lambda m: "[REDACTED]"),
         ]
 
-    def sanitize(self, text: str) -> str:
-        result = text
+    def sanitize(self, text: str, documents: str = "") -> str:
+        """Hide which AI provider is used, and anything that looks like a secret.
+
+        Names that the documents mention stay: "Google Pay" may be a payment method.
+        """
+        result, documents = text, documents.lower()
         for pattern, replacer in self.provider_patterns:
-            result = re.sub(pattern, replacer, result, flags=re.IGNORECASE)
+            result = re.sub(
+                pattern,
+                lambda m: m.group() if m.group().lower() in documents else replacer(m),
+                result,
+                flags=re.IGNORECASE,
+            )
         for pattern, replacer in self.internal_patterns:
             result = re.sub(pattern, replacer, result, flags=re.IGNORECASE)
         return result
