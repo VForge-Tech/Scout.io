@@ -1,3 +1,3 @@
-from scout_sdk.client import ScoutClient
+from .client import ScoutClient, ScoutConfig
 
-__all__ = ["ScoutClient"]
+__all__ = ["ScoutClient", "ScoutConfig"]
