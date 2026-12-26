@@ -85,9 +85,9 @@ docker compose exec -T backend sh -c 'test "$(find /data/uploads -type f | wc -l
 row "Sign-in, chatbot, search in the restored vectors and the uploaded file" "as in the backup"
 
 step "Deploy a broken release"
-printf 'FROM scout-drill/backend:drill\nCMD ["sh", "-c", "echo broken release; exit 1"]\n' |
-  docker build -q -t scout-drill/backend:broken -
-docker tag scout-drill/frontend:drill scout-drill/frontend:broken
+printf 'FROM ghcr.io/scout-drill/backend:drill\nCMD ["sh", "-c", "echo broken release; exit 1"]\n' |
+  docker build -q -t ghcr.io/scout-drill/backend:broken -
+docker tag ghcr.io/scout-drill/frontend:drill ghcr.io/scout-drill/frontend:broken
 started=$SECONDS
 if DEPLOY_TIMEOUT=60 scripts/deploy.sh --local broken; then
   echo "The broken release was accepted" >&2

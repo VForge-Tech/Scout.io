@@ -211,6 +211,8 @@ services:
 
   qdrant:
     image: qdrant/qdrant:v1.21.0
+    environment:
+      QDRANT__TELEMETRY_DISABLED: "true"
     profiles: ["full"]
     ports: !reset []
     volumes:
