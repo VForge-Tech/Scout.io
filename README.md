@@ -6,6 +6,8 @@ Scout.io is a multi-tenant AI platform that enables organizations to ingest,
 index, and query their knowledge bases using LLMs with RAG, policy-based access
 control, session management, and embeddable chat widgets.
 
+**Live demo:** https://vforge-tech.github.io/Scout.io/ (no account needed; after a quiet spell the first answer can take about two minutes)
+
 ## Tech Stack
 
 | Component | Technology |
