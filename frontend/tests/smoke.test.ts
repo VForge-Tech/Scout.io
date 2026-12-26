@@ -22,7 +22,8 @@ describe('api client smoke tests', () => {
   });
 
   it('fetchArray returns the array on success', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => [{ id: 'cb_1' }] }));
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true,
+      headers: new Headers(), status: 200, json: async () => [{ id: 'cb_1' }] }));
     const result = await fetchArray('/chatbots');
     expect(result).toEqual([{ id: 'cb_1' }]);
   });

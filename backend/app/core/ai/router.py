@@ -152,11 +152,11 @@ class AIRouter:
 
         Mirrors the shapes the real provider returns (token usage captured on
         self.last_usage) so downstream billing/validation code paths still run.
-        Adds a small fixed latency (~120ms) to keep the pipeline representative.
+        Waits MOCK_LLM_LATENCY_MS first, as a real provider would.
         """
         import time
 
-        time.sleep(0.12)
+        time.sleep(settings.mock_llm_latency_ms / 1000)
         user_content = next(
             (m.get("content", "") for m in reversed(messages) if m.get("role") == "user"),
             "",

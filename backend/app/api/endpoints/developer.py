@@ -10,8 +10,10 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_db_with_org, require_sign_in
+from app.api.pagination import Page
 from app.core.config import get_settings
 from app.core.security.api_key_auth import PREFIX_LENGTH, generate_api_key, hash_api_key
+from app.db.session import release_connection
 from app.models import ApiKey, Chatbot, Organization, User
 from app.schemas.api_key import ApiKeyCreate, ApiKeyCreated, ApiKeyRead
 
@@ -52,16 +54,17 @@ def create_api_key(
 
 @router.get("/api-keys", response_model=list[ApiKeyRead])
 def list_api_keys(
+    page: Page = Depends(),
     db: Session = Depends(get_db_with_org),
     user: User = Depends(require_sign_in),
 ):
-    return (
-        db.query(ApiKey)
-        .filter(
+    return page.of(
+        db.query(ApiKey).filter(
             ApiKey.organization_id == user.organization_id,
             ApiKey.is_active.is_(True),
-        )
-        .all()
+        ),
+        ApiKey.created_at,
+        ApiKey.id,
     )
 
 
@@ -413,7 +416,7 @@ def list_testable_endpoints(
 
 
 @router.post("/test-chatbot/{chatbot_id}")
-async def test_chatbot_endpoint(
+def test_chatbot_endpoint(
     chatbot_id: UUID,
     message: str = "Hello, can you help me?",
     db: Session = Depends(get_db_with_org),
@@ -447,13 +450,15 @@ async def test_chatbot_endpoint(
         Policy.organization_id == user.organization_id,
         (Policy.chatbot_id == chatbot.id) | (Policy.chatbot_id.is_(None))
     ).all()
-    
+    org_id, session_id = user.organization_id, session.id
+    release_connection(db, chatbot, *policies)
+
     start = time.time()
     pipeline = ResponsePipeline()
     result = pipeline.run(
         query=message,
-        session_id=str(session.id),
-        organization_id=str(user.organization_id),
+        session_id=str(session_id),
+        organization_id=str(org_id),
         chatbot_id=str(chatbot.id),
         behaviour=chatbot.behaviour,
         db=db,
@@ -463,7 +468,8 @@ async def test_chatbot_endpoint(
         ),
     )
     response_time = round((time.time() - start) * 1000, 2)
-    
+    db.commit()  # the usage row
+
     return {
         "success": True,
         "chatbot_id": str(chatbot.id),

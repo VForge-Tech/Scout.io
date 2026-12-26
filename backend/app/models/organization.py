@@ -19,6 +19,7 @@ class Organization(Base):
     plan_status = Column(String(50), nullable=False, default="active", server_default="active")
     razorpay_customer_id = Column(String(255), nullable=True, index=True)
     razorpay_subscription_id = Column(String(255), nullable=True, index=True)
+    suspended_at = Column(DateTime(timezone=True), nullable=True)  # set by a platform admin
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at = Column(
         DateTime(timezone=True),

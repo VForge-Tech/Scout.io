@@ -1,6 +1,6 @@
 import uuid
 
-from sqlalchemy import JSON, Column, DateTime, ForeignKey, String, func
+from sqlalchemy import JSON, Column, DateTime, ForeignKey, Index, String, func
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import relationship
 
@@ -11,6 +11,10 @@ JsonType = JSON().with_variant(JSONB, "postgresql")
 
 class KnowledgeSource(Base):
     __tablename__ = "knowledge_sources"
+    __table_args__ = (
+        Index("ix_knowledge_sources_organization_id_created_at_id", "organization_id", "created_at", "id"),
+        Index("ix_knowledge_sources_chatbot_id_created_at_id", "chatbot_id", "created_at", "id"),
+    )
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     organization_id = Column(

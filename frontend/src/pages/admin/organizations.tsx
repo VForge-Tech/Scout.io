@@ -40,9 +40,13 @@ export default function AdminOrganizations() {
 
   usePolling(fetchOrgs);
 
-  const suspendOrg = async (id: string) => {
-    await api.patch(`/admin/organizations/${id}`, { suspended: true });
-    fetchOrgs();
+  const setSuspended = async (id: string, suspended: boolean) => {
+    try {
+      await api.patch(`/admin/organizations/${id}`, { suspended });
+      await fetchOrgs();
+    } catch (e: any) {
+      setError(e.message);
+    }
   };
 
   return (
@@ -63,16 +67,23 @@ export default function AdminOrganizations() {
             <tbody className="bg-white divide-y divide-gray-200">
               {orgs.map((org: any) => (
                 <tr key={org.id}>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">{org.name}</td>
+                  <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">
+                    {org.name}
+                    {org.suspended_at && <span className="ml-2 text-red-600">(suspended)</span>}
+                  </td>
                   <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
                     {org.created_at ? new Date(org.created_at).toLocaleDateString() : '—'}
                   </td>
                   <td className="px-6 py-4 whitespace-nowrap text-sm">
                     <button
-                      onClick={() => suspendOrg(org.id)}
-                      className="text-red-600 hover:text-red-900"
+                      onClick={() => setSuspended(org.id, !org.suspended_at)}
+                      className={
+                        org.suspended_at
+                          ? 'text-blue-600 hover:text-blue-900'
+                          : 'text-red-600 hover:text-red-900'
+                      }
                     >
-                      Suspend
+                      {org.suspended_at ? 'Lift suspension' : 'Suspend'}
                     </button>
                   </td>
                 </tr>

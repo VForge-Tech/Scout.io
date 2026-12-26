@@ -41,4 +41,18 @@ describe('API addresses', () => {
     await expect(api.get('/admin/stats')).rejects.toThrow('no');
     expect(removeItem).toHaveBeenCalledWith('access_token');
   });
+
+  it('getAll follows the cursor to the last page', async () => {
+    const pages: Record<string, [number[], string | null]> = {
+      '': [[1, 2], 'a+b='],
+      'a+b=': [[3], null],
+    };
+    const fetch = vi.fn(async (url: string) => {
+      const [rows, next] = pages[new URL(url).searchParams.get('cursor') ?? ''];
+      return { ok: true, status: 200, json: async () => rows, headers: new Headers(next ? { 'X-Next-Cursor': next } : {}) };
+    });
+    vi.stubGlobal('fetch', fetch);
+    expect(await api.getAll('/chatbots')).toEqual([1, 2, 3]);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
 });

@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Column, DateTime, ForeignKey, Integer, String, func
+from sqlalchemy import Column, DateTime, ForeignKey, Index, Integer, String, func
 from sqlalchemy.dialects.postgresql import UUID
 
 from app.db.base import Base
@@ -9,6 +9,11 @@ from app.db.base import Base
 
 class LLMUsage(Base):
     __tablename__ = "llm_usage"
+    __table_args__ = (
+        Index("ix_llm_usage_organization_id_timestamp", "organization_id", "timestamp"),
+        Index("ix_llm_usage_chatbot_id_timestamp", "chatbot_id", "timestamp"),
+        Index("ix_llm_usage_timestamp", "timestamp"),
+    )
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     organization_id = Column(

@@ -7,9 +7,11 @@ surface (e.g. a banner linking to the billing page).
 """
 
 from datetime import datetime, timezone
+from uuid import UUID
 
 from fastapi import HTTPException, status
-from sqlalchemy import func
+from sqlalchemy import func, select, update
+from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.orm import Session
 
 from app.core.billing.plans import PLANS, PlanTier, get_plan
@@ -20,6 +22,7 @@ from app.models import (
     Chatbot,
     KnowledgeSource,
     Message,
+    MessageCount,
     Organization,
 )
 
@@ -27,6 +30,10 @@ from app.models import (
 def _current_month_start() -> datetime:
     now = datetime.now(timezone.utc)
     return datetime(now.year, now.month, 1, tzinfo=timezone.utc)
+
+
+def _period() -> str:
+    return _current_month_start().strftime("%Y-%m")
 
 
 def billing_enabled() -> bool:
@@ -91,26 +98,64 @@ def assert_knowledge_source_limit(db: Session, org: Organization) -> None:
         )
 
 
-def assert_message_quota(db: Session, org: Organization) -> None:
-    """Reject widget message processing when the org exceeds its monthly volume.
-
-    No-op when billing is disabled (testing/dev builds).
-    """
-    if not billing_enabled():
-        return
-    plan = resolve_plan(org)
-    month_start = _current_month_start()
-    count = (
-        db.query(func.count(Message.id))
-        .join(ChatSession)
-        .filter(
-            ChatSession.organization_id == org.id,
-            Message.created_at >= month_start,
+def _stored_messages(org_id: UUID):
+    """This month's messages, counted row by row."""
+    return (
+        select(func.count(Message.id))
+        .join(ChatSession, Message.session_id == ChatSession.id)
+        .where(
+            ChatSession.organization_id == org_id,
+            Message.created_at >= _current_month_start(),
         )
-        .scalar()
-        or 0
     )
-    if count >= plan.monthly_message_limit:
+
+
+def messages_this_month(db: Session, org_id: UUID) -> int:
+    counted = db.get(MessageCount, (org_id, _period()), populate_existing=True)
+    return counted.messages if counted else db.scalar(_stored_messages(org_id)) or 0
+
+
+def count_message(db: Session, org_id: UUID) -> int:
+    """Count one message about to be stored. Returns this month's total.
+
+    Call it before adding the message, in the same transaction. The row stays
+    locked until the commit, so two requests cannot take the last message of a quota.
+    """
+    add_one = (
+        update(MessageCount)
+        .where(MessageCount.organization_id == org_id, MessageCount.period == _period())
+        .values(messages=MessageCount.messages + 1)
+        .returning(MessageCount.messages)
+        .execution_options(synchronize_session=False)
+    )
+    total = db.execute(add_one).scalar()
+    if total is None:
+        # First message this month, or the first since this table exists.
+        insert = {"postgresql": postgresql.insert, "sqlite": sqlite.insert}[
+            db.get_bind().dialect.name
+        ]
+        db.execute(
+            insert(MessageCount)
+            .values(
+                organization_id=org_id,
+                period=_period(),
+                messages=_stored_messages(org_id).scalar_subquery(),
+            )
+            .on_conflict_do_nothing()
+        )
+        total = db.execute(add_one).scalar_one()
+    return total
+
+
+def take_message(db: Session, org: Organization) -> None:
+    """Count a visitor's message, or refuse it with 402 when the plan is used up.
+
+    Counts even when billing is disabled, so that turning it on needs no backfill.
+    """
+    plan = resolve_plan(org)
+    total = count_message(db, org.id)
+    if billing_enabled() and total > plan.monthly_message_limit:
+        db.rollback()
         raise HTTPException(
             status_code=status.HTTP_402_PAYMENT_REQUIRED,
             detail=(
@@ -136,22 +181,13 @@ def usage_summary(db: Session, org: Organization) -> dict:
         .scalar()
         or 0
     )
-    message_count = (
-        db.query(func.count(Message.id))
-        .join(ChatSession)
-        .filter(
-            ChatSession.organization_id == org.id,
-            Message.created_at >= _current_month_start(),
-        )
-        .scalar()
-        or 0
-    )
+    message_count = messages_this_month(db, org.id)
 
     # Usage-based component: token usage + overage from the latest billing record,
     # plus any soft-limit warning fired by the billing beat task.
     from app.models import UsageBillingRecord
 
-    month_key = _current_month_start().strftime("%Y-%m")
+    month_key = _period()
     billing_record = (
         db.query(UsageBillingRecord)
         .filter(

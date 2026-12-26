@@ -42,7 +42,7 @@ export default function AdminOnboarding() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    api.get<FunnelResponse>('/admin/onboarding/funnel')
+    api.get<FunnelResponse>('/admin/onboarding/funnel?limit=200')
       .then((d) => { setData(d); setLoading(false); })
       .catch((e: any) => { setError(e.message); setLoading(false); });
   }, []);
@@ -112,6 +112,11 @@ export default function AdminOnboarding() {
                 ))}
               </tbody>
             </table>
+            {data.summary.total_organizations > data.funnel.length && (
+              <p className="px-6 py-4 text-sm text-gray-500">
+                Showing the newest {data.funnel.length} organizations.
+              </p>
+            )}
           </div>
 
           <div className="bg-white rounded-lg shadow overflow-hidden">

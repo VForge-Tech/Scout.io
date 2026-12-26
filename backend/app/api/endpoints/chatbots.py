@@ -4,8 +4,10 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_db_with_org
+from app.api.pagination import Page
 from app.core.rate_limit import client_address
-from app.core.billing.limits import assert_chatbot_limit, assert_message_quota
+from app.core.billing.limits import assert_chatbot_limit, take_message
+from app.db.session import release_connection
 from app.models import Chatbot, User
 from app.schemas.chatbot import ChatMessageRequest, ChatbotCreate, ChatbotRead, ChatbotUpdate
 from app.utils.audit import create_audit_log
@@ -32,13 +34,14 @@ def _get_chatbot(db: Session, chatbot_id: UUID, user: User) -> Chatbot:
 
 @router.get("", response_model=list[ChatbotRead])
 def list_chatbots(
+    page: Page = Depends(),
     db: Session = Depends(get_db_with_org),
     user: User = Depends(get_current_user),
 ):
-    return (
-        db.query(Chatbot)
-        .filter(Chatbot.organization_id == user.organization_id)
-        .all()
+    return page.of(
+        db.query(Chatbot).filter(Chatbot.organization_id == user.organization_id),
+        Chatbot.created_at,
+        Chatbot.id,
     )
 
 
@@ -138,7 +141,7 @@ def stream_chatbot_message(
 
     chatbot = _get_chatbot(db, chatbot_id, user)
     org = db.query(Organization).filter(Organization.id == user.organization_id).first()
-    assert_message_quota(db, org)
+    take_message(db, org)
 
     session = ChatSession(
         organization_id=chatbot.organization_id,
@@ -162,6 +165,8 @@ def stream_chatbot_message(
     reranker_enabled = (
         chatbot.config.get("reranker_enabled") if chatbot and chatbot.config else None
     )
+    org_id, session_id = chatbot.organization_id, session.id
+    release_connection(db, chatbot, *policies)
 
     pipeline = ResponsePipeline()
     return StreamingResponse(
@@ -169,8 +174,8 @@ def stream_chatbot_message(
             store_reply(
                 pipeline.run_stream(
                     query=payload.content,
-                    session_id=str(session.id),
-                    organization_id=str(user.organization_id),
+                    session_id=str(session_id),
+                    organization_id=str(org_id),
                     chatbot_id=str(chatbot.id),
                     behaviour=chatbot.behaviour,
                     db=db,
@@ -178,7 +183,8 @@ def stream_chatbot_message(
                     reranker_enabled=reranker_enabled,
                 ),
                 db,
-                session.id,
+                session_id,
+                org_id,
             )
         ),
         media_type="text/event-stream",

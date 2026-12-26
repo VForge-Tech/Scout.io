@@ -8,6 +8,7 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 
 from app.core.ai.router import AIRouter
+from app.core.billing.limits import count_message
 from app.core.billing.pricing import estimate_cost_paise
 from app.core.config import get_settings
 from app.core.knowledge.engine import KnowledgeEngine
@@ -30,12 +31,13 @@ def sse_wrap(events):
         yield f"data: {json.dumps(event)}\n\n"
 
 
-def store_reply(events, db: Session, session_id: UUID):
+def store_reply(events, db: Session, session_id: UUID, organization_id: UUID):
     """Pass stream events through and save the finished reply with its usage row."""
     from app.models import Message
 
     for event in events:
         if event["type"] == "done":
+            count_message(db, organization_id)
             db.add(Message(session_id=session_id, role="assistant", content=event["reply"]))
             db.commit()
         yield event

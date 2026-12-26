@@ -298,7 +298,7 @@ def test_knowledge_source_limit_enforced(client: TestClient, db):
 def test_message_quota_enforced(client: TestClient, db):
     from datetime import datetime, timezone
 
-    from app.core.billing.limits import assert_message_quota
+    from app.core.billing.limits import take_message
     from fastapi import HTTPException
 
     org, user = _make_org_user(db, plan="free")  # 1000 msgs/month
@@ -329,7 +329,7 @@ def test_message_quota_enforced(client: TestClient, db):
     db.commit()
 
     with pytest.raises(HTTPException) as exc_info:
-        assert_message_quota(db, org)
+        take_message(db, org)
     assert exc_info.value.status_code == 402
     assert "limit" in exc_info.value.detail.lower()
 

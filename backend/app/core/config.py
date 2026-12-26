@@ -14,6 +14,15 @@ class Settings(BaseSettings):
     database_url: str = ""
     # Owner role for migrations. When unset, database_url is used for both.
     migration_database_url: str | None = None
+    # Connections each process may hold. Instances times (size + overflow) must
+    # stay below the server's max_connections.
+    db_pool_size: int = 10
+    db_max_overflow: int = 10
+    db_pool_timeout_seconds: int = 10
+    db_pool_recycle_seconds: int = 1800
+    # The server stops a statement that runs longer. 0 turns it off; workers with
+    # heavy reports may need more.
+    db_statement_timeout_ms: int = 30_000
     redis_url: str = ""
     qdrant_url: str = ""
     qdrant_api_key: str | None = None
@@ -85,6 +94,8 @@ class Settings(BaseSettings):
     # canned responses so load tests exercise the full pipeline without real
     # API cost / rate limits. Enable with MOCK_LLM=true (never in production).
     mock_llm: bool = False
+    # How long the canned model takes to answer. Real models take seconds.
+    mock_llm_latency_ms: int = 120
 
     # Optional pgvector fallback
     pgvector_enabled: bool = False

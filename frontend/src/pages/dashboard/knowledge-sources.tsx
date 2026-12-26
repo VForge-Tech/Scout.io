@@ -120,19 +120,16 @@ export default function KnowledgeSourcesPage() {
   const fetchAll = useCallback(async () => {
     if (!mounted) return;
     try {
-      const bots = await api.get<Chatbot[]>('/chatbots');
+      const [bots, all] = await Promise.all([
+        api.getAll<Chatbot>('/chatbots'),
+        api.getAll<KnowledgeSource>('/knowledge-sources'),
+      ]);
       setChatbots(bots);
-      const rows: SourceRow[] = [];
-      for (const bot of bots) {
-        try {
-          const botSources = await api.get<KnowledgeSource[]>(`/chatbots/${bot.id}/knowledge-sources`);
-          for (const s of botSources) {
-            rows.push({ ...s, chatbot_name: bot.name });
-          }
-        } catch {
-          // skip chatbot whose sources failed to load
-        }
-      }
+      const names = new Map(bots.map((bot) => [bot.id, bot.name]));
+      const rows: SourceRow[] = all.map((s) => ({
+        ...s,
+        chatbot_name: names.get(s.chatbot_id ?? '') ?? '',
+      }));
       setSources(rows);
       setError(null);
       promptOnFirstSync(rows);

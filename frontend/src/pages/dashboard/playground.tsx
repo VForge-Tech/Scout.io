@@ -26,7 +26,7 @@ export default function Playground() {
     let cancelled = false;
     (async () => {
       try {
-        const data = await api.get<PlaygroundChatbot[]>('/chatbots');
+        const data = await api.getAll<PlaygroundChatbot>('/chatbots');
         if (cancelled) return;
         setChatbots(data);
         if (data.length > 0) setChatbotId((prev) => prev || data[0].id);

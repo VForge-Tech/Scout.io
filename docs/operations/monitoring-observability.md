@@ -223,7 +223,40 @@ Concurrent 6 users, ~25 s, worker concurrency 2:
   (≈12 s for a 2-chunk source including the mock embedding sleep), which is
   throughput-bound by worker count.
 
+## Results: data path (2026-12-26)
+
+Conditions: Windows 11 laptop with 12 cores, everything on one machine; one
+uvicorn process, connected as the application role; PostgreSQL 16.2 with
+`fsync=off`; no Redis; mock model answering after 1.5 s; pgvector table empty; 20
+organizations, 100,200 sessions, 1,000,000 messages. 40 users (30 visitors, 10
+dashboards), 45 s, `data_path_locustfile.py`. One run each, from the same copy of the
+database. Before is `c1333b7`; after is the phase 2 branch.
+
+| | Before | After |
+|---|---|---|
+| Requests finished | 51 | 890 |
+| Failed (500, no connection within 30 s) | 23 | 0 |
+| Requests per second | 1.1 | 19.6 |
+| Widget message p50 / p95 | 32 s / 34 s | 1.5 s / 2.1 s |
+| Session list p50 / p95 | 30 s / 45 s | 51 ms / 250 ms |
+| Billing usage p50 / p95 | 3.2 s / 30 s | 22 ms / 160 ms |
+| Organization analytics p50 / p95 | 4.5 s / 30 s | 440 ms / 610 ms |
+| Database connections, idle in a transaction | 15, up to 15 | 10, 0 or 1 |
+
+Cause: each message kept its transaction open while the model answered, and then
+needed a second connection for the vector search. 15 such requests blocked the
+process for everyone.
+
+Not covered: several processes, a remote database, real vectors, streaming, more
+than 40 users. Each process still answers at most 40 requests at once (the default
+thread pool), so model time limits it to roughly 40 divided by the seconds an
+answer takes.
+
 ## First bottleneck and scaling recommendation
+
+This section describes the earlier run. It took the default pool to be well within
+budget, but that run did not measure connections; the run above shows
+the pool was the first limit once a model takes seconds.
 
 **Bottleneck: app-server threadpool concurrency (single uvicorn worker).**
 
@@ -239,8 +272,7 @@ Cheapest fixes, in order:
    widget smoke at the same concurrency and confirm client p95 drops toward the
    server p95.
 2. **Right-size the Postgres pool** if worker scaling pushes DB concurrency:
-   raise `pool_size`/`max_overflow` in `app/db/session.py` (keep
-   `pool_pre_ping=True`) and monitor `scout_dependency_health`/DB connections.
+   raise `DB_POOL_SIZE` and `DB_MAX_OVERFLOW` and monitor `scout_dependency_health`/DB connections.
 3. **Scale Celery workers for ingestion** (dispatch latency is fine; total sync
    time scales with `--concurrency`). `scout_celery_queue_depth` alert
    (`docker/prometheus/alerts.yml`) fires when the queue grows, signalling when

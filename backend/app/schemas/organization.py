@@ -12,6 +12,7 @@ class OrganizationRead(BaseModel):
     plan_status: str
     razorpay_customer_id: str | None = None
     razorpay_subscription_id: str | None = None
+    suspended_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
 

@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_db_with_org
+from app.api.pagination import Page
 from app.core.billing.limits import assert_knowledge_source_limit
 from app.core.config import get_settings
 from app.core.knowledge.engine import KnowledgeEngine
@@ -62,17 +63,32 @@ def _get_source(db: Session, source_id: UUID, org_id: UUID) -> KnowledgeSource:
 )
 def list_knowledge_sources(
     chatbot_id: UUID,
+    page: Page = Depends(),
     db: Session = Depends(get_db_with_org),
     user: User = Depends(get_current_user),
 ):
     _get_chatbot(db, chatbot_id, user)
-    return (
-        db.query(KnowledgeSource)
-        .filter(
+    return page.of(
+        db.query(KnowledgeSource).filter(
             KnowledgeSource.organization_id == user.organization_id,
             KnowledgeSource.chatbot_id == chatbot_id,
-        )
-        .all()
+        ),
+        KnowledgeSource.created_at,
+        KnowledgeSource.id,
+    )
+
+
+@router.get("/knowledge-sources", response_model=list[KnowledgeSourceRead])
+def list_organization_knowledge_sources(
+    page: Page = Depends(),
+    db: Session = Depends(get_db_with_org),
+    user: User = Depends(get_current_user),
+):
+    """The sources of every chatbot, so a page needs one request instead of one per chatbot."""
+    return page.of(
+        db.query(KnowledgeSource).filter(KnowledgeSource.organization_id == user.organization_id),
+        KnowledgeSource.created_at,
+        KnowledgeSource.id,
     )
 
 
