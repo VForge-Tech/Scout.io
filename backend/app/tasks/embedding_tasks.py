@@ -31,7 +31,7 @@ def process_knowledge_source(self, source_id: str):
     from app.core.knowledge.engine import KnowledgeEngine
     from app.core.memory.knowledge_memory import KnowledgeMemory
     from app.core.memory.optimization_memory import OptimizationMemory
-    from app.core.knowledge.connectors import ConnectorRegistry, ConnectorConfig
+    from app.core.net import OutboundError
 
     db = SessionLocal()
     bind_platform(db)  # beat and broker messages carry no user
@@ -82,55 +82,62 @@ def process_knowledge_source(self, source_id: str):
         if source:
             source.sync_status = "failed"
             db.commit()
+        if isinstance(exc, OutboundError):  # a retry would end the same way
+            return {"status": "failed", "message": str(exc)}
         raise self.retry(exc=exc)
     finally:
         db.close()
 
 
-def _parse_and_chunk(source) -> list[tuple[str, dict]]:
-    from app.core.knowledge.connectors import ConnectorRegistry, ConnectorConfig
+WEB_TYPES = {"url", "web", "website"}
+FILE_TYPES = {"pdf", "docx", "markdown", "csv"}
 
-    connector_type = (source.config or {}).get("_connector_type")
+
+def _parse_and_chunk(source) -> list[tuple[str, dict]]:
+    """Read a source. Raises when it cannot be read; an empty list means it is empty."""
+    from app.core.knowledge.connectors import ConnectorConfig, ConnectorRegistry
+    from app.core.knowledge.documents import UPLOAD_PREFIX, html_to_text, read_upload
+    from app.core.net import OutboundError, fetch
+
+    options = source.config or {}
+    connector_type = options.get("_connector_type")
     if connector_type:
-        connector_cls = ConnectorRegistry.get(connector_type)
-        if connector_cls:
-            config = ConnectorConfig(
+        connector = ConnectorRegistry.get(connector_type)
+        if connector is None:
+            raise OutboundError(f"Unknown connector type {connector_type}")
+        documents = connector().sync(
+            ConnectorConfig(
                 source_id=source.id,
                 organization_id=source.organization_id,
                 chatbot_id=source.chatbot_id,
                 source_type=source.source_type,
                 connector_type=connector_type,
                 uri=source.uri,
-                config=source.config or {},
+                config=options,
             )
-            return connector_cls().sync(config)
-        logger.warning("Unknown connector type %s, falling back to default parsing", connector_type)
+        )
+        return [(chunk, meta) for body, meta in documents for chunk in _split(body)]
 
-    content = source.uri
+    if source.source_type in WEB_TYPES:
+        page = fetch(source.uri)
+        is_html = "html" in page.content_type
+        content = html_to_text(page.text) if is_html else page.text
+    elif source.uri.startswith(UPLOAD_PREFIX):
+        content = read_upload(source.uri, source.organization_id)
+    elif source.source_type in FILE_TYPES:
+        raise OutboundError("Upload the file first and use the address uploading returns")
+    else:
+        content = source.uri  # the text itself
+    return [(chunk, {}) for chunk in _split(content)]
 
-    if source.source_type == "url":
-        try:
-            import httpx
-            resp = httpx.get(source.uri, timeout=30)
-            resp.raise_for_status()
-            content = resp.text
-        except Exception as e:
-            logger.error("Failed to fetch URL %s: %s", source.uri, e)
-            return []
 
-    max_chunk_size = 1000
-    overlap = 100
+def _split(content: str, size: int = 1000, overlap: int = 100) -> list[str]:
+    """Pieces of ``size`` words. Each repeats the last ``overlap`` words of the one before."""
     words = content.split()
-    chunks = []
-
-    for i in range(0, len(words), max_chunk_size - overlap):
-        chunk_words = words[i:i + max_chunk_size]
-        if len(chunk_words) < 50 and chunks:
-            continue
-        chunk_text = " ".join(chunk_words)
-        chunks.append((chunk_text, {"chunk_index": len(chunks)}))
-
-    return chunks if chunks else [(content[:1000], {"chunk_index": 0})]
+    if len(words) <= size:
+        return [content.strip()] if words else []
+    last_start = len(words) - overlap
+    return [" ".join(words[i : i + size]) for i in range(0, last_start, size - overlap)]
 
 
 @celery_app.task

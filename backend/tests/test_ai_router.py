@@ -153,3 +153,24 @@ def test_generate_stream_all_fail_graceful():
         router = AIRouter(behaviour="balanced")
         out = list(router.generate_stream([{"role": "user", "content": "Hi"}]))
         assert "trouble" in "".join(out).lower()
+
+
+def test_temperature_is_left_out_by_default(mock_litellm):
+    AIRouter().generate(messages=[{"role": "user", "content": "Hello"}])
+    assert "temperature" not in mock_litellm.call_args[1]
+
+
+def test_default_models_are_known_and_not_about_to_be_shut_down():
+    """Fails when the bundled model list says a default has less than 30 days left."""
+    from datetime import date, timedelta
+
+    import litellm
+
+    from app.core.config import Settings
+
+    fields = Settings.model_fields
+    names = [fields[f"{tier}_llm_model"].default for tier in ("fast", "balanced", "accurate")]
+    names += [*fields["fallback_models"].default, fields["embedding_model"].default]
+    for name in names:
+        ends = litellm.model_cost[name].get("deprecation_date")
+        assert ends is None or date.fromisoformat(ends) > date.today() + timedelta(days=30), name

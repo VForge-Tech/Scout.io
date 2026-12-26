@@ -17,10 +17,8 @@ Retention decision (documented in docs/operations/security-and-compliance.md):
 from __future__ import annotations
 
 import logging
-import os
 import shutil
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 from uuid import UUID
 
 import jwt
@@ -29,6 +27,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.knowledge.qdrant_store import QdrantStore
+from app.core.knowledge.documents import upload_root
 from app.core.knowledge.pgvector_store import PGVectorStore
 from app.core.memory.knowledge_memory import KnowledgeMemory
 from app.core.memory.optimization_memory import OptimizationMemory
@@ -60,10 +59,6 @@ POSTGRES_TABLES = [
     "users",              # child of organizations
     "organizations",      # root
 ]
-
-
-def _upload_root() -> Path:
-    return Path(os.getenv("UPLOAD_DIR", "/tmp/scout_uploads"))
 
 
 class OffboardingService:
@@ -275,14 +270,14 @@ class OffboardingService:
     # -- uploads ----------------------------------------------------------------
 
     def _count_uploads(self, org_id: UUID) -> dict:
-        root = _upload_root() / str(org_id)
+        root = upload_root() / str(org_id)
         if not root.exists():
             return {"files": 0, "bytes": 0}
         files = [p for p in root.rglob("*") if p.is_file()]
         return {"files": len(files), "bytes": sum(p.stat().st_size for p in files)}
 
     def _purge_uploads(self, org_id: UUID) -> dict:
-        root = _upload_root() / str(org_id)
+        root = upload_root() / str(org_id)
         if not root.exists():
             return {"files": 0, "bytes": 0}
         files = [p for p in root.rglob("*") if p.is_file()]

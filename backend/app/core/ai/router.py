@@ -32,7 +32,7 @@ class AIRouter:
         self,
         messages: list[dict],
         max_tokens: int | None = None,
-        temperature: float = 0.7,
+        temperature: float | None = None,
         stream: bool = False,
     ) -> str:
         self.last_usage = None
@@ -42,6 +42,8 @@ class AIRouter:
             return self._mock_generate(messages, max_tokens)
 
         fallback_models = get_fallback_chain(self.primary_model)
+        # Some current models refuse any temperature but their default.
+        options = {} if temperature is None else {"temperature": temperature}
 
         for model in fallback_models:
             try:
@@ -49,7 +51,7 @@ class AIRouter:
                     model=model,
                     messages=messages,
                     max_tokens=max_tokens or self.max_tokens,
-                    temperature=temperature,
+                    **options,
                     stream=stream,
                     timeout=LLM_TIMEOUT,
                 )
@@ -75,7 +77,7 @@ class AIRouter:
         self,
         messages: list[dict],
         max_tokens: int | None = None,
-        temperature: float = 0.7,
+        temperature: float | None = None,
     ):
         """Generator that yields response text chunks as they arrive.
 
@@ -99,6 +101,8 @@ class AIRouter:
             return
 
         fallback_models = get_fallback_chain(self.primary_model)
+        # Some current models refuse any temperature but their default.
+        options = {} if temperature is None else {"temperature": temperature}
 
         for model in fallback_models:
             try:
@@ -106,7 +110,7 @@ class AIRouter:
                     model=model,
                     messages=messages,
                     max_tokens=max_tokens or self.max_tokens,
-                    temperature=temperature,
+                    **options,
                     stream=True,
                     timeout=LLM_TIMEOUT,
                 )

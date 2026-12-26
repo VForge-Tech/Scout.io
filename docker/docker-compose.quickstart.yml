@@ -55,6 +55,7 @@ services:
       sh -c "python scripts/migrate.py &&
              exec uvicorn app.main:app --host 0.0.0.0 --port 8000"
     environment:
+      UPLOAD_DIR: /data/uploads
       DEPLOYMENT_ENV: development
       DEPLOYMENT_PROFILE: quick-start
       # The application role is limited by row-level security; the owner only migrates.
@@ -73,6 +74,8 @@ services:
       BILLING_ENABLED: "false"
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    volumes:
+      - uploads:/data/uploads
     ports:
       - "8000:8000"
     depends_on:
@@ -89,6 +92,7 @@ services:
     profiles: ["quick-start"]
     command: celery -A app.tasks.embedding_tasks.celery_app worker --loglevel=info
     environment:
+      UPLOAD_DIR: /data/uploads
       DEPLOYMENT_ENV: development
       DEPLOYMENT_PROFILE: quick-start
       DATABASE_URL: postgresql://scout_app:${APP_DB_PASSWORD:-app-changeme}@postgres:5432/${POSTGRES_DB:-scout}
@@ -103,6 +107,8 @@ services:
       JWT_SECRET: ${JWT_SECRET:-dev-quickstart-secret-change-me-please-123456}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    volumes:
+      - uploads:/data/uploads
     depends_on:
       postgres:
         condition: service_healthy
@@ -125,4 +131,5 @@ services:
     restart: unless-stopped
 
 volumes:
+  uploads:
   postgres_data:

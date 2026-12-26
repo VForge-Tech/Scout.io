@@ -34,9 +34,9 @@ redis>=5
 qdrant-client>=1.10,<2
 litellm>=1.96.2,<2
 
-# Connectors
-GitPython>=3.1.43
+# Connectors (Git sources need the git program, see Dockerfile)
 PyMySQL>=1.1.1
+pypdf>=5
 
 # Billing and metrics
 razorpay>=1.4

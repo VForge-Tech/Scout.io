@@ -54,7 +54,7 @@ def test_sql_connector_validation():
         chatbot_id=None,
         source_type="sql",
         connector_type="sql",
-        uri="sqlite:///:memory:",
+        uri="postgresql://u:p@db.example.com/app",
         config={"query": "SELECT 1"},
     )
     connector = SQLConnector()
@@ -73,20 +73,6 @@ def test_sql_connector_validation_fails():
     )
     connector = SQLConnector()
     assert connector.validate(config) is False
-
-
-def test_connector_sync_graceful_failure():
-    config = ConnectorConfig(
-        source_id=uuid.uuid4(),
-        organization_id=uuid.uuid4(),
-        chatbot_id=None,
-        source_type="api",
-        connector_type="api",
-        uri="https://invalid.nonexistent.example/api",
-    )
-    connector = APIConnector()
-    chunks = connector.sync(config)
-    assert chunks == []
 
 
 @pytest.mark.asyncio

@@ -50,9 +50,16 @@ Deleting a chatbot asks for confirmation before it's removed.
 Knowledge sources are the documents and data your chatbots answer from. Add a
 source per chatbot:
 
-- **Website** — a URL to scrape.
-- **File upload** — PDF, Markdown, DOCX, or TXT.
-- **SQL / API / Git** connectors for structured or code-based data.
+- **Website** — one public page. Links on it are not followed.
+- **File upload** — PDF, Markdown, DOCX, or TXT, up to 10 MB. Scanned pages without
+  a text layer are not supported.
+- **API** — a public http(s) address that returns JSON.
+- **Git** — an `https` repository address and a branch.
+- **SQL** — PostgreSQL or MySQL, one `SELECT` or `WITH` query, at most 10,000 rows.
+  Create a database user for this that can only read the tables you want indexed.
+
+Addresses must be on the public internet. A self-hosted installation can allow
+named internal hosts with `OUTBOUND_ALLOW_PRIVATE_HOSTS`.
 
 The list shows every source across your chatbots with a live **sync status**
 (Synced / Failed / Syncing / Pending) and last-synced time. If a sync fails,

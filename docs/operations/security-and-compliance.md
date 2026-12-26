@@ -1480,13 +1480,13 @@ Section 8.
 ### 1.1 Documents / knowledge sources (customer-uploaded content)
 
 - **Upload endpoint:** `POST /uploads/{chatbot_id}`
-  (`backend/app/api/endpoints/uploads.py:15-31`).
-- **Accepted file types:** PNG, JPEG, GIF, PDF, plain text, Markdown, `.docx`, `.doc`.
-  Files with other MIME types are rejected with HTTP 400.
+  (`backend/app/api/endpoints/uploads.py`).
+- **Accepted file types:** `.pdf`, `.docx`, `.txt`, `.md`, `.markdown`, decided by the
+  file name. Others are rejected with HTTP 400.
 - **Storage of originals:** raw bytes are written to
   `UPLOAD_DIR/<org_id>/<chatbot_id>/<file_id><ext>` (default `/tmp/scout_uploads`, env
-  `UPLOAD_DIR`). Only metadata `{file_id, filename, content_type, size_bytes, url}` is kept
-  in the database.
+  `UPLOAD_DIR`). Only the stored path is kept in the database,
+  as the source's `uri`.
 - **Why it is ingested:** the content is the customer's knowledge base. A `KnowledgeSource`
   record stores `source_type`, `uri`, `config`, `sync_status`. A Celery task
   (`backend/app/tasks/embedding_tasks.py`) chunks the content and passes the chunks to the
@@ -1554,11 +1554,11 @@ production deployment. **[VERIFY]**
 Source: `backend/app/core/ai/config.py`, `backend/app/core/ai/router.py`,
 `backend/.env.example:25-30, 85-127`.
 
-- **Primary provider — OpenAI.** Defaults per behavior tier: `gpt-3.5-turbo` (fast),
-  `gpt-4o-mini` (balanced), `gpt-4o` (accurate). **[VERIFY]** production values come from
+- **Primary provider — OpenAI.** Defaults per behavior tier: `gpt-6-luna` (fast
+  and balanced), `gpt-6.2-sol` (accurate). **[VERIFY]** production values come from
   Vault and may differ from dev defaults.
-- **Fallback chain** (`FALLBACK_MODELS`): `claude-3-haiku-20240307` (Anthropic),
-  `gemini/gemini-1.5-flash` (Google Gemini via LiteLLM). Fallbacks fire automatically when
+- **Fallback chain** (`FALLBACK_MODELS`): `claude-haiku-5-5` (Anthropic),
+  `gemini/gemini-3.5-flash-lite` (Google Gemini via LiteLLM). Fallbacks fire automatically when
   the primary fails (`backend/app/core/ai/router.py:39-62`).
   **[VERIFY]** which fallbacks are provisioned in production and whether they actually fire.
 - **Optional providers with Vault secret slots:** Anthropic, Together AI, Google Gemini,

@@ -1,12 +1,12 @@
 # Webhooks
 
-Scout.io webhooks let an organization receive async notifications about events
-in their account (default event: `sync.completed` when a knowledge-source sync
-finishes). This doc covers the current implementation: the management API and
-inbound signature verification. There are two distinct webhook surfaces:
+**Outbound delivery is not implemented.** An organization can register a URL
+through the API below, but Scout.io sends nothing to it yet. Delivery with
+signatures and retries is planned for phase 3 (see `docs/plan/README.md`).
 
-1. **Outbound webhooks** — org-registered URLs that receive event
-   notifications (management API below).
+There are two webhook surfaces:
+
+1. **Outbound webhooks** — URLs an organization registers. Management only.
 2. **Inbound webhook** — the Razorpay payment webhook that updates plan
    status (see `docs/integrations/billing-razorpay.md`).
 
@@ -53,11 +53,8 @@ curl -X DELETE http://localhost:8000/api/v1/webhooks/{webhook_id} \
 - `url` — target URL (max 1024)
 - `events` — event filter string (default `sync.completed`)
 - `is_active` — soft-delete flag
-- `secret` — signing secret (optional; used to sign outbound payloads)
+- `secret` — reserved for signing outbound payloads
 - `created_at`
-
-Delivery payloads are HMAC-signed with the webhook's `secret` when configured;
-receivers should verify the signature before acting on the payload.
 
 ## Razorpay inbound webhook (signature-verified)
 
@@ -80,9 +77,5 @@ audit log entries. See `docs/integrations/billing-razorpay.md`.
 
 ## Operations notes
 
-- **Testing**: use a local endpoint (e.g. webhook.site) or a small HTTP
-  receiver to capture delivery payloads. Razorpay webhooks can be exercised in
-  test mode via the Razorpay dashboard.
-- **Retries**: async event delivery with retry logic is part of the roadmap
-  (see `docs/roadmap.md`); the current implementation provides the management
-  API, signing, and inbound verification.
+- **Testing**: Razorpay webhooks can be exercised in test mode via the Razorpay
+  dashboard.

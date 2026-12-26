@@ -75,10 +75,10 @@ environment variables directly — Vault is optional in development. See
 ### LLM providers & model tiers
 
 ```env
-FAST_LLM_MODEL=gpt-3.5-turbo
-BALANCED_LLM_MODEL=gpt-4o-mini
-ACCURATE_LLM_MODEL=gpt-4o
-FALLBACK_MODELS=["claude-3-haiku-20240307", "gemini/gemini-1.5-flash"]
+FAST_LLM_MODEL=gpt-6-luna
+BALANCED_LLM_MODEL=gpt-6-luna
+ACCURATE_LLM_MODEL=gpt-6.2-sol
+FALLBACK_MODELS=["claude-haiku-5-5", "gemini/gemini-3.5-flash-lite"]
 EMBEDDING_MODEL=text-embedding-3-small
 EMBEDDING_DIMENSION=1536
 ```

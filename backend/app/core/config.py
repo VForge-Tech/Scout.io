@@ -33,10 +33,10 @@ class Settings(BaseSettings):
     embedding_dimension: int = 1536
     qdrant_collection: str = "scout_knowledge"
 
-    fast_llm_model: str = "gpt-3.5-turbo"
-    balanced_llm_model: str = "gpt-4o-mini"
-    accurate_llm_model: str = "gpt-4o"
-    fallback_models: list[str] = ["claude-3-haiku-20240307", "gemini/gemini-1.5-flash"]
+    fast_llm_model: str = "gpt-6-luna"
+    balanced_llm_model: str = "gpt-6-luna"
+    accurate_llm_model: str = "gpt-6.2-sol"
+    fallback_models: list[str] = ["claude-haiku-5-5", "gemini/gemini-3.5-flash-lite"]
 
     max_context_tokens: int = 4096
     max_response_tokens: int = 1024
@@ -72,6 +72,9 @@ class Settings(BaseSettings):
     # Proxies in front of the API that append to X-Forwarded-For. With 0 the
     # header is ignored. Too high a number lets callers choose their address.
     trusted_proxy_count: int = 0
+    # Internal hosts that knowledge sources may still read, for self-hosted
+    # installs. Every tenant can then reach them.
+    outbound_allow_private_hosts: list[str] = []
 
     # Feature flags (default ON for backward compatibility)
     qdrant_enabled: bool = True

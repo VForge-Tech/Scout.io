@@ -81,6 +81,7 @@ services:
       dockerfile: backend/Dockerfile
     image: ghcr.io/${IMAGE_NAMESPACE:-scout-io}/backend:${IMAGE_TAG:-latest}
     environment:
+      - UPLOAD_DIR=/data/uploads
       - DEPLOYMENT_ENV=staging
       - DEBUG=false
       - TRUSTED_PROXY_COUNT=1
@@ -96,6 +97,8 @@ services:
       - JWT_SECRET=${STAGING_JWT_SECRET:-staging-jwt-secret-min-32-chars-long!!}
       - BILLING_ENABLED=true
       - CORS_ORIGINS=${STAGING_CORS_ORIGINS:-["https://staging.scout.io"]}
+    volumes:
+      - staging_uploads:/data/uploads
     depends_on:
       postgres:
         condition: service_healthy
@@ -147,6 +150,7 @@ services:
     image: ghcr.io/${IMAGE_NAMESPACE:-scout-io}/backend:${IMAGE_TAG:-latest}
     command: celery -A app.tasks.embedding_tasks.celery_app worker --loglevel=info
     environment:
+      - UPLOAD_DIR=/data/uploads
       - DEPLOYMENT_ENV=staging
       - VAULT_ADDR=http://vault:8200
       - VAULT_TOKEN=${STAGING_VAULT_TOKEN:-staging-root-token}
@@ -155,6 +159,8 @@ services:
       - QDRANT_URL=http://qdrant:6333
       - CELERY_BROKER_URL=redis://redis:6379/1
       - CELERY_RESULT_BACKEND=redis://redis:6379/1
+    volumes:
+      - staging_uploads:/data/uploads
     depends_on:
       redis:
         condition: service_healthy
@@ -247,6 +253,7 @@ services:
     restart: always
 
 volumes:
+  staging_uploads:
   staging_postgres_data:
   staging_redis_data:
   staging_qdrant_data:
