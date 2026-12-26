@@ -45,7 +45,7 @@ python -m pytest tests -q -n auto                 # SQLite; no services needed
 TEST_POSTGRES_URL=postgresql+psycopg2://postgres:postgres@localhost:5432/postgres \
   python -m pytest tests/postgres -q              # real PostgreSQL with pgvector
 
-# Frontend and widget (Node 20)
+# Frontend and widget (Node 22)
 cd frontend && npm ci && npm test && npm run typecheck && npm run build
 cd widget   && npm ci && npm test && npm run lint && npm run build
 ```

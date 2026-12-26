@@ -96,7 +96,7 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
@@ -124,7 +124,7 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
           cache: npm
           cache-dependency-path: widget/package-lock.json
 
@@ -159,7 +159,7 @@ jobs:
       - name: The image starts and holds no local files
         run: |
           image=$(docker compose -f docker/docker-compose.quickstart.yml --profile quick-start config --images | grep backend)
-          docker run --rm "$image" sh -c 'test ! -e /app/.env && test ! -e /app/tests && python -c "import fastapi, sqlalchemy, git, qrcode"'
+          docker run --rm "$image" sh -c 'test ! -e /app/.env && test ! -e /app/tests && python -c "import fastapi, sqlalchemy, pypdf, qrcode" && git --version'
 
   security:
     name: Dependency audit and secret scan
@@ -182,4 +182,4 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
           docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.24.3 \
-            git /repo --log-opts="${BASE}..HEAD" --redact --no-banner
+            git /repo --log-opts="${BASE}..HEAD" --redact --verbose --no-banner --config /repo/.gitleaks.toml

@@ -39,7 +39,7 @@ scout.io/
 
 ## Quick Start
 
-Prerequisites: Python 3.12+, Node.js 20+, Docker & Docker Compose, `uv`.
+Prerequisites: Python 3.12+, Node.js 22.22+, Docker & Docker Compose, `uv`.
 
 ```bash
 # 1. Copy .env templates for each component
