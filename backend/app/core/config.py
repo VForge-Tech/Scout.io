@@ -1,3 +1,4 @@
+import os
 from functools import lru_cache
 from typing import ClassVar
 
@@ -85,6 +86,30 @@ class Settings(BaseSettings):
     # installs. Every tenant can then reach them.
     outbound_allow_private_hosts: list[str] = []
 
+    # Dollars all model calls together may cost per UTC day. Unset means no
+    # ceiling. With one, calls are refused while Redis cannot be reached.
+    ai_daily_budget_usd: float | None = None
+
+    # Public demo: visitors enter one read-only organization without an account.
+    demo_enabled: bool = False
+    rate_limit_demo_sign_in: str = "20/hour"
+    demo_messages_per_visitor: str = "20/hour"
+    demo_messages_per_address: str = "60/hour"
+    # Off on a deployment that exists only for the demo.
+    registration_enabled: bool = True
+    # /metrics has no sign-in; turn it off where the API faces the internet
+    # without a proxy that blocks it.
+    expose_metrics: bool = True
+    expose_docs: bool = True
+
+    # What the embed code on customers' sites refers to.
+    public_api_url: str = os.getenv("RENDER_EXTERNAL_URL", "")
+    widget_script_url: str = "https://vforge-tech.github.io/Scout.io/widget/v1/scout-widget.js"
+
+    # Conversation memory and answer caches in Redis. Follows celery_enabled
+    # unless set, because installs without Redis turn that off.
+    redis_memory_enabled: bool | None = None
+
     # Feature flags (default ON for backward compatibility)
     qdrant_enabled: bool = True
     litellm_enabled: bool = True
@@ -150,6 +175,11 @@ class Settings(BaseSettings):
         # Merge with any provided kwargs (kwargs takes precedence)
         merged = {**secrets, **kwargs}
         super().__init__(**merged)
+
+    @property
+    def uses_redis_memory(self) -> bool:
+        wanted = self.redis_memory_enabled
+        return bool(self.redis_url) and (self.celery_enabled if wanted is None else wanted)
 
 
 @lru_cache

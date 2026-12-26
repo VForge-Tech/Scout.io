@@ -9,7 +9,7 @@ settings = get_settings()
 
 class KnowledgeMemory:
     def __init__(self, redis_client=None):
-        if not settings.celery_enabled or not settings.redis_url:
+        if not settings.uses_redis_memory:
             self.client = None
             self.ttl = settings.redis_knowledge_cache_ttl
             return

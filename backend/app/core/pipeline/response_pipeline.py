@@ -7,6 +7,7 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
+from app.core.ai.budget import AIBudgetError
 from app.core.ai.router import AIRouter
 from app.core.billing.limits import count_message
 from app.core.billing.pricing import estimate_cost_paise
@@ -26,9 +27,24 @@ settings = get_settings()
 
 
 def sse_wrap(events):
-    """Encode pipeline event dicts into Server-Sent-Events ``data:`` frames."""
-    for event in events:
-        yield f"data: {json.dumps(event)}\n\n"
+    """Encode pipeline event dicts into Server-Sent-Events ``data:`` frames.
+
+    The status line is already sent, so a failure is reported as an event.
+    """
+    try:
+        for event in events:
+            yield f"data: {json.dumps(event)}\n\n"
+        return
+    except AIBudgetError as exc:
+        failure = {"type": "error", "code": "ai_budget", "message": str(exc)}
+    except Exception:
+        logger.exception("The answer stream failed")
+        failure = {
+            "type": "error",
+            "code": "unavailable",
+            "message": "The answer could not be completed. Try again in a moment.",
+        }
+    yield f"data: {json.dumps(failure)}\n\n"
 
 
 def store_reply(events, db: Session, session_id: UUID, organization_id: UUID):

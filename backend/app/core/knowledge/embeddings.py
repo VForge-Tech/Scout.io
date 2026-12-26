@@ -3,6 +3,7 @@ from functools import lru_cache
 import litellm
 from litellm import embedding as litellm_embedding
 
+from app.core.ai.budget import reserve
 from app.core.config import get_settings
 
 settings = get_settings()
@@ -18,12 +19,19 @@ class EmbeddingService:
     def embed_text(self, text: str) -> list[float]:
         if settings.mock_llm:
             return self._mock_embed(text)
-        response = litellm_embedding(
-            model=self.model,
-            input=[text],
-            dimensions=self.dimensions,
-        )
-        return response.data[0]["embedding"]
+        return self._embed([text])[0]
+
+    def _embed(self, texts: list[str]) -> list[list[float]]:
+        budget = reserve(self.model, texts)
+        try:
+            response = litellm_embedding(
+                model=self.model, input=texts, dimensions=self.dimensions
+            )
+        except Exception as exc:
+            budget.failed(exc)
+            raise
+        budget.settle(getattr(response, "usage", None))
+        return [item["embedding"] for item in response.data]
 
     def embed_texts(self, texts: list[str]) -> list[list[float]]:
         if not texts:
@@ -32,12 +40,7 @@ class EmbeddingService:
             return [self._mock_embed(t) for t in texts]
         vectors: list[list[float]] = []
         for start in range(0, len(texts), MAX_BATCH):
-            response = litellm_embedding(
-                model=self.model,
-                input=texts[start : start + MAX_BATCH],
-                dimensions=self.dimensions,
-            )
-            vectors.extend(item["embedding"] for item in response.data)
+            vectors.extend(self._embed(texts[start : start + MAX_BATCH]))
         return vectors
 
     def embed_query(self, query: str) -> list[float]:

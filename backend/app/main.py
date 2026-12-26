@@ -2,14 +2,18 @@ import logging
 import os
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
+from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
 from app.api.pagination import NEXT_CURSOR
 from app.api.router import api_router
+from app.core.ai.budget import AIBudgetError
 from app.core.config import get_settings
-from app.core.middleware import RequestSizeLimitMiddleware, SecurityHeadersMiddleware
+from app.core.middleware import (
+    CrossOriginMiddleware,
+    RequestSizeLimitMiddleware,
+    SecurityHeadersMiddleware,
+)
 from app.core.secrets import init_secret_manager
 
 settings = get_settings()
@@ -39,6 +43,12 @@ async def lifespan(app: FastAPI):
     setup_logging()
     check_database_role(_deployment_env)
     start_sampler()
+    if settings.demo_enabled:
+        # Next to the API, not before it: indexing calls a provider, and a slow
+        # or failing provider must not keep the server down.
+        from scripts.seed_public_demo import seed_in_background
+
+        seed_in_background()
     yield
     stop_sampler()
 
@@ -48,8 +58,9 @@ app = FastAPI(
     description="AI Knowledge Infrastructure Platform",
     version="0.4.0",
     lifespan=lifespan,
-    docs_url="/docs",
-    redoc_url="/redoc",
+    docs_url="/docs" if settings.expose_docs else None,
+    redoc_url="/redoc" if settings.expose_docs else None,
+    openapi_url="/openapi.json" if settings.expose_docs else None,
 )
 
 # Security: Request size limit (10 MB)
@@ -68,7 +79,7 @@ setup_metrics(app)
 
 # CORS
 app.add_middleware(
-    CORSMiddleware,
+    CrossOriginMiddleware,
     allow_origins=settings.cors_origins,
     allow_credentials=True,
     allow_methods=["*"],
@@ -78,6 +89,15 @@ app.add_middleware(
 
 # Routers
 app.include_router(api_router)
+
+
+@app.exception_handler(AIBudgetError)
+async def budget_used_up(_request: Request, exc: AIBudgetError):
+    return JSONResponse(
+        {"detail": str(exc), "code": "ai_budget"},
+        status_code=503,
+        headers={"Retry-After": str(exc.retry_after)},
+    )
 
 
 # Health
