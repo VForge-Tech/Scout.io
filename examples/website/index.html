@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Marigold Books</title>
+  <style>
+    body { margin: 0; font: 16px/1.5 Georgia, serif; color: #2b2118; background: #fffaf2; }
+    header, main { max-width: 960px; margin: 0 auto; padding: 24px; }
+    header { display: flex; flex-wrap: wrap; justify-content: space-between; border-bottom: 1px solid #e3d5c0; }
+    nav a { margin-left: 16px; color: inherit; }
+    h1 { font-size: 36px; margin: 32px 0 8px; }
+    ul { list-style: none; padding: 0; display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+    li { background: #fff; border: 1px solid #e3d5c0; border-radius: 8px; padding: 80px 16px 16px; }
+  </style>
+</head>
+<body>
+  <!-- An invented shop, to show Scout.io on a site that has nothing else to do with it.
+       Everything the shop needed to add is at the end of this file. -->
+  <header>
+    <strong>Marigold Books</strong>
+    <nav><a href="#books">Books</a><a href="#visit">Visit us</a></nav>
+  </header>
+  <main>
+    <h1>Second-hand books, posted across India</h1>
+    <p>Questions about delivery or returns? Ask in the chat in the corner.</p>
+    <ul id="books">
+      <li>Travel writing</li>
+      <li>Classic novels</li>
+      <li>Cookery</li>
+    </ul>
+    <p id="visit">Open Tuesday to Sunday, 10 to 18.</p>
+  </main>
+
+  <!-- Scout.io Chat Widget -->
+  <script src="https://vforge-tech.github.io/Scout.io/widget/v1/scout-widget.js" defer></script>
+  <script>
+    window.addEventListener('load', function() {
+      ScoutWidget.init({
+        chatbotId: 'YOUR_CHATBOT_ID',
+        apiUrl: 'https://YOUR-SCOUT-SERVER',
+        theme: 'light'
+      });
+    });
+  </script>
+</body>
+</html>

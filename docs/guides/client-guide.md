@@ -129,9 +129,8 @@ chooses one for this browser.
    snippet.
 3. Paste it into your website before `</body>`.
 
-End users then chat with your chatbot through the widget. See
-`docs/guides/developer-portal-guide.md` for the full integration options
-(position, colors, welcome message, events).
+End users then chat with your chatbot through the widget. The [user manual](../../USERMANUAL.md) shows
+every step with pictures and lists all options.
 
 ### What end users see
 

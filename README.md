@@ -37,6 +37,10 @@ scout.io/
 └── LICENSE
 ```
 
+## Put a chatbot on your website
+
+The [user manual](USERMANUAL.md) shows every step with pictures.
+
 ## Quick Start
 
 Prerequisites: Python 3.12+, Node.js 22.22+, Docker & Docker Compose, `uv`.
