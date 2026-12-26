@@ -1,3 +1,5 @@
+import { sourceName } from '../../../lib/sourceName';
+import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/router';
 import { api } from '../../../lib/api';
@@ -265,7 +267,7 @@ export default function ChatbotEdit() {
     return (
       <DashboardLayout>
         <p className="text-red-500">{error}</p>
-        <a href="/dashboard/chatbots" className="text-blue-600 text-sm mt-4 inline-block">← Back to chatbots</a>
+        <Link href="/dashboard/chatbots" className="text-blue-600 text-sm mt-4 inline-block">← Back to chatbots</Link>
       </DashboardLayout>
     );
   }
@@ -275,7 +277,7 @@ export default function ChatbotEdit() {
       <div className="max-w-4xl">
         <div className="flex justify-between items-center mb-6">
           <div>
-            <a href="/dashboard/chatbots" className="text-sm text-gray-600 hover:text-gray-900">← Back to chatbots</a>
+            <Link href="/dashboard/chatbots" className="text-sm text-gray-600 hover:text-gray-900">← Back to chatbots</Link>
             <h2 className="text-2xl font-bold text-gray-900 mt-1">{chatbot?.name}</h2>
           </div>
           <div className="flex space-x-3">
@@ -451,7 +453,7 @@ export default function ChatbotEdit() {
               {sources.map((s) => (
                 <div key={s.id} className="py-3 flex justify-between items-center">
                   <div>
-                    <div className="font-medium text-gray-900">{s.uri}</div>
+                    <div className="font-medium text-gray-900">{sourceName(s)}</div>
                     <div className="text-sm text-gray-500">
                       {s.source_type}
                       {s.connector_type && ` · ${s.connector_type}`} · sync: {s.sync_status}
@@ -530,7 +532,7 @@ export default function ChatbotEdit() {
                             }}
                             className="mr-2 h-4 w-4 text-blue-600"
                           />
-                          {s.uri} <span className="ml-2 text-xs text-gray-500">({s.source_type})</span>
+                          {sourceName(s)} <span className="ml-2 text-xs text-gray-500">({s.source_type})</span>
                         </label>
                       ))}
                     </div>

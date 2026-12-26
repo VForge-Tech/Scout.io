@@ -72,6 +72,8 @@ jobs:
           GITHUB_REPOSITORY: ${{ github.repository }}
           NEXT_PUBLIC_API_URL: ${{ secrets.NEXT_PUBLIC_API_URL }}
           NEXT_PUBLIC_BASE_PATH: /${{ github.event.repository.name }}
+          # Repository variable. "true" shows the demo button on the start page.
+          NEXT_PUBLIC_DEMO_ENABLED: ${{ vars.DEMO_ENABLED }}
         run: npm run build
 
       - name: Upload Pages artifact

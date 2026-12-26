@@ -1,3 +1,5 @@
+import { leave } from '../lib/session';
+import DemoBanner from './DemoBanner';
 import React from 'react';
 
 interface LayoutProps {
@@ -8,6 +10,7 @@ interface LayoutProps {
 export default function Layout({ children, title }: LayoutProps) {
   return (
     <div className="min-h-screen bg-gray-50">
+      <DemoBanner />
       <nav className="bg-white shadow-sm border-b">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex justify-between h-16">
@@ -17,7 +20,7 @@ export default function Layout({ children, title }: LayoutProps) {
             </div>
             <div className="flex items-center space-x-4">
               <button
-                onClick={() => { localStorage.clear(); window.location.href = '/auth/login'; }}
+                onClick={() => leave()}
                 className="text-sm text-gray-600 hover:text-gray-900"
               >
                 Logout

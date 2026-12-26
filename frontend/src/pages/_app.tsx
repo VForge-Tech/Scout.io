@@ -10,13 +10,12 @@ export default function App({ Component, pageProps }: AppProps) {
   useEffect(() => {
     setMounted(true);
     if (typeof window !== 'undefined') {
-      (window as any).__NEXT_BASE_PATH__ = process.env.NEXT_PUBLIC_BASE_PATH || '';
-      
       // SPA GitHub Pages redirect handling
       // Check if we were redirected from 404.html with route in query string
       const params = new URLSearchParams(window.location.search);
       const route = params.get('route') || params.get('path');
-      if (route) {
+      // Only addresses on this site: "//host" would leave it.
+      if (route && /^\/(?!\/)/.test(decodeURIComponent(route))) {
         // Clean up the URL and navigate to the actual route
         const cleanUrl = window.location.pathname + (window.location.hash || '');
         window.history.replaceState({}, '', cleanUrl);

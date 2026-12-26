@@ -5,12 +5,14 @@ Runs when the API starts with DEMO_ENABLED=true, and by hand:
     cd backend && python scripts/seed_public_demo.py
 
 Running it again changes nothing unless a document changed. Only new text is
-sent to the embedding provider. Conversations older than a week are deleted.
+sent to the embedding provider. In the API it also runs every hour, to add up the
+daily totals and to delete conversations older than a week.
 """
 
 import logging
 import sys
 import threading
+import time
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -24,6 +26,7 @@ from app.core.demo import DEMO_ORG_ID, DEMO_USER_ID  # noqa: E402
 logger = logging.getLogger(__name__)
 
 KEEP_CONVERSATIONS = timedelta(days=7)
+TIDY_SECONDS = 3600
 BOTS = {
     "customers": {
         "name": "Fernhill customer support",
@@ -107,23 +110,40 @@ def seed_public_demo() -> dict:
 
     with platform_session() as db:
         to_index = _write_rows(db)
-        forgotten = _forget_old_conversations(db)
         db.commit()
     failed = 0
     for source_id in to_index:
         result = process_knowledge_source.apply(args=[str(source_id)])
         failed += result.failed() or (result.result or {}).get("status") != "completed"
-    report = {"indexed": len(to_index) - failed, "failed": failed, "forgotten": forgotten}
+    report = {"indexed": len(to_index) - failed, "failed": failed}
     logger.info("Demo ready: %s", report)
     return report
 
 
+def tidy() -> int:
+    """What a worker does elsewhere: the daily totals and the retention promise."""
+    from app.db.session import platform_session
+    from app.tasks.analytics_tasks import aggregate_daily_analytics
+
+    today = datetime.now(timezone.utc).date()
+    for day in (today - timedelta(days=1), today):
+        aggregate_daily_analytics.apply(args=[day.isoformat()], throw=True)
+    with platform_session() as db:
+        forgotten = _forget_old_conversations(db)
+        db.commit()
+    return forgotten
+
+
 def seed_in_background() -> threading.Thread:
     def run() -> None:
-        try:
-            seed_public_demo()
-        except Exception:  # noqa: BLE001
-            logger.exception("The demo could not be prepared")
+        ready = False
+        while True:
+            try:
+                ready = ready or not seed_public_demo()["failed"]
+                tidy()
+            except Exception:  # noqa: BLE001
+                logger.exception("The demo could not be prepared or tidied")
+            time.sleep(TIDY_SECONDS)
 
     thread = threading.Thread(target=run, name="seed-public-demo", daemon=True)
     thread.start()

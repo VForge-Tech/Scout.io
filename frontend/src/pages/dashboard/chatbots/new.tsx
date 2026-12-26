@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { useState } from 'react';
 import { useRouter } from 'next/router';
 import { api } from '../../../lib/api';
@@ -38,7 +39,7 @@ export default function ChatbotCreate() {
       <div className="max-w-2xl">
         <div className="flex justify-between items-center mb-6">
           <h2 className="text-2xl font-bold text-gray-900">Create Chatbot</h2>
-          <a href="/dashboard/chatbots" className="text-sm text-gray-600 hover:text-gray-900">← Back to list</a>
+          <Link href="/dashboard/chatbots" className="text-sm text-gray-600 hover:text-gray-900">← Back to list</Link>
         </div>
 
         {success && (

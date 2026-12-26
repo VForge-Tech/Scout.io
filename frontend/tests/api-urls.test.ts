@@ -26,9 +26,16 @@ describe('API addresses', () => {
     expect(offenders).toEqual([]);
   });
 
+  it('no page links around the base path', () => {
+    const offenders = files(join(__dirname, '../src')).filter((path) =>
+      /<a\s[^>]*href=(?:"|\{["'`])\/|location\.href = ['"`]\//.test(readFileSync(path, 'utf8')),
+    );
+    expect(offenders).toEqual([]);
+  });
+
   it('a 403 does not sign the user out, a 401 does', async () => {
     const removeItem = vi.fn();
-    vi.stubGlobal('localStorage', { getItem: () => 'token', removeItem });
+    vi.stubGlobal('localStorage', { getItem: (key: string) => (key === 'access_token' ? 'token' : null), removeItem });
     vi.stubGlobal('window', { location: { href: '' } });
     const reply = (status: number) =>
       vi.fn().mockResolvedValue({ ok: false, status, json: async () => ({ detail: 'no' }) });

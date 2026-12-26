@@ -5,13 +5,13 @@ import pytest
 
 from app.core.config import get_settings
 from app.db.session import platform_session
-from app.models import KnowledgeSource, Organization, User
-from scripts.seed_public_demo import demo_id, seed_public_demo
+from app.models import DailyAnalytics, KnowledgeSource, Organization, User
+from scripts.seed_public_demo import demo_id, seed_public_demo, tidy
 
 
 def test_seeding_and_asking(pgvector, client, monkeypatch):
-    assert seed_public_demo() == {"indexed": 6, "failed": 0, "forgotten": 0}
-    assert seed_public_demo() == {"indexed": 0, "failed": 0, "forgotten": 0}
+    assert seed_public_demo() == {"indexed": 6, "failed": 0}
+    assert seed_public_demo() == {"indexed": 0, "failed": 0}
     with platform_session() as db:
         titles = {s.config["title"] for s in db.query(KnowledgeSource)}
     assert "Returns, refunds and exchanges" in titles
@@ -25,6 +25,12 @@ def test_seeding_and_asking(pgvector, client, monkeypatch):
         headers={"Authorization": f"Bearer {token}"},
     )
     assert answer.status_code == 200 and '"type": "done"' in answer.text
+
+    for _ in range(2):  # twice a day must not count twice
+        assert tidy() == 0
+    with platform_session() as db:
+        total = db.query(DailyAnalytics).filter(DailyAnalytics.chatbot_id.isnot(None)).one()
+        assert total.messages_count == 2
 
 
 @pytest.mark.parametrize(

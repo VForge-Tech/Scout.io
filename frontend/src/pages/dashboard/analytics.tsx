@@ -1,3 +1,4 @@
+import { sourceName } from '../../lib/sourceName';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { usePolling } from '../../lib/usePolling';
 import {
@@ -341,7 +342,7 @@ export default function DashboardAnalytics() {
                         const st = sourceStats[s.id];
                         return (
                           <tr key={s.id}>
-                            <td className="px-4 py-3 text-sm text-gray-900 truncate max-w-xs" title={s.uri}>{s.uri}</td>
+                            <td className="px-4 py-3 text-sm text-gray-900 truncate max-w-xs" title={sourceName(s)}>{sourceName(s)}</td>
                             <td className="px-4 py-3 text-sm text-gray-600">{s.source_type}</td>
                             <td className="px-4 py-3 text-sm text-right text-gray-700">
                               {st ? formatNumber(st.retrieval_count) : '—'}

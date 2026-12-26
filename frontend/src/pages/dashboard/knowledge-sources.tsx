@@ -1,3 +1,4 @@
+import { sourceName } from '../../lib/sourceName';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../../lib/api';
 import DashboardLayout from '../../components/DashboardLayout';
@@ -245,11 +246,11 @@ export default function KnowledgeSourcesPage() {
     setDeleting(true);
     try {
       await api.delete(`/chatbots/${pendingDelete.chatbot_id}/knowledge-sources/${pendingDelete.id}`);
-      setPendingDelete(null);
       fetchAll();
     } catch (e: any) {
       setError(e.message);
     } finally {
+      setPendingDelete(null); // the message is behind the dialog
       setDeleting(false);
     }
   };
@@ -273,7 +274,7 @@ export default function KnowledgeSourcesPage() {
             context="source_sync"
             sourceId={feedbackSource.id}
             chatbotId={feedbackSource.chatbot_id || undefined}
-            prompt={`Your source "${feedbackSource.uri}" finished syncing. How did it go?`}
+            prompt={`Your source "${sourceName(feedbackSource)}" finished syncing. How did it go?`}
           />
         </div>
       )}
@@ -302,7 +303,7 @@ export default function KnowledgeSourcesPage() {
                   {sources.map((row) => (
                     <tr key={row.id}>
                       <td className="px-6 py-4 text-sm font-medium text-gray-900">{row.chatbot_name}</td>
-                      <td className="px-6 py-4 text-sm text-gray-700 truncate max-w-xs" title={row.uri}>{row.uri}</td>
+                      <td className="px-6 py-4 text-sm text-gray-700 truncate max-w-xs" title={sourceName(row)}>{sourceName(row)}</td>
                       <td className="px-6 py-4 text-sm">
                         <span className="text-gray-600">{row.source_type}</span>
                         {row.connector_type && (
@@ -546,7 +547,7 @@ export default function KnowledgeSourcesPage() {
           <div className="bg-white rounded-lg p-6 max-w-sm w-full mx-4">
             <h3 className="text-lg font-bold text-gray-900 mb-2">Remove Knowledge Source</h3>
             <p className="text-gray-600 text-sm mb-6">
-              Are you sure you want to remove this source (<span className="font-medium">{pendingDelete.uri}</span>)?
+              Are you sure you want to remove this source (<span className="font-medium">{sourceName(pendingDelete)}</span>)?
               This will permanently remove it from <span className="font-medium">{pendingDelete.chatbot_name}</span>
               {sources.filter((s) => s.uri === pendingDelete.uri).length > 1
                 ? ' and every other chatbot using it'
