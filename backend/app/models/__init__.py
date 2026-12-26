@@ -7,6 +7,7 @@ from .daily_analytics import DailyAnalytics
 from .knowledge_source import KnowledgeSource
 from .llm_usage import LLMUsage
 from .message import Message
+from .message_count import MessageCount
 from .organization import Organization
 from .policy import Policy
 from .system_config import SystemConfig
@@ -24,6 +25,7 @@ __all__ = [
     "KnowledgeSource",
     "LLMUsage",
     "Message",
+    "MessageCount",
     "Organization",
     "Policy",
     "SystemConfig",

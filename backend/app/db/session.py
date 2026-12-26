@@ -20,14 +20,30 @@ from app.core.config import get_settings
 logger = logging.getLogger(__name__)
 settings = get_settings()
 
-engine = create_engine(settings.database_url, pool_pre_ping=True)
+
+def _pool_options(url: str) -> dict:
+    if url.startswith("sqlite"):
+        return {}
+    return {
+        "pool_size": settings.db_pool_size,
+        "max_overflow": settings.db_max_overflow,
+        "pool_timeout": settings.db_pool_timeout_seconds,
+        "pool_recycle": settings.db_pool_recycle_seconds,
+    }
+
+
+engine = create_engine(
+    settings.database_url, pool_pre_ping=True, **_pool_options(settings.database_url)
+)
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 _ORG = "organization_id"
 _PLATFORM = "platform"
 _SET_CONTEXT = text(
     "SELECT set_config('app.current_org_id', :org, true), "
-    "set_config('app.is_platform_admin', :platform, true)"
+    "set_config('app.is_platform_admin', :platform, true), "
+    # Per transaction, because a pooler in between refuses it as a startup option.
+    "set_config('statement_timeout', :timeout, true)"
 )
 
 
@@ -39,6 +55,7 @@ def _send_context(session: Session, connection: Connection) -> None:
         {
             "org": session.info.get(_ORG) or "",
             "platform": "true" if session.info.get(_PLATFORM) else "false",
+            "timeout": str(settings.db_statement_timeout_ms),
         },
     )
 
@@ -63,6 +80,25 @@ def bind_organization(session: Session, org_id: UUID | str | None) -> None:
 def bind_platform(session: Session) -> None:
     """Let the session cross organizations. Keep the work done this way small."""
     _bind(session, None, platform=True)
+
+
+def allow_slow_statements(session: Session) -> None:
+    """Lift the statement timeout until the current transaction ends."""
+    if session.connection().dialect.name == "postgresql":
+        session.execute(text("SELECT set_config('statement_timeout', '0', true)"))
+
+
+def release_connection(session: Session, *keep: object) -> None:
+    """Commit and return the connection to the pool before slow work elsewhere.
+
+    A model call takes seconds; a transaction left open across it keeps a
+    connection from everyone else. Rows passed as ``keep`` stay readable but are no
+    longer tracked. Reading any other row afterwards takes a connection again.
+    """
+    for row in keep:
+        if row is not None:
+            session.expunge(row)
+    session.commit()
 
 
 @contextmanager

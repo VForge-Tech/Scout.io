@@ -13,6 +13,14 @@ The context is stored on the session and re-applied at the start of every
 transaction, so it survives `commit()`. Filters on `organization_id` stay in the
 queries as well; the database policy is the second line, not the only one.
 
+Do not keep a transaction open across a model call, a download or a vector search:
+call `release_connection(db, ...)` first and copy the ids you need.
+`tests/postgres/test_data_path.py` checks the chat routes.
+
+Lists take `page: Page = Depends()` from `app/api/pagination.py`. The body is an
+array and `X-Next-Cursor` names the next page. Store a message only after
+`take_message` or `count_message`, which keep the monthly quota.
+
 `python scripts/migrate.py` is the release step: migrations, vector table and the
 application role's grants. A new tenant table needs both policies and `FORCE`;
 `tests/postgres/test_tenancy.py` fails without them.

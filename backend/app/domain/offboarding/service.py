@@ -33,6 +33,7 @@ from app.core.memory.knowledge_memory import KnowledgeMemory
 from app.core.memory.optimization_memory import OptimizationMemory
 from app.core.memory.org_memory import OrganizationalMemory
 from app.core.memory.session_memory import SessionMemory
+from app.db.session import allow_slow_statements
 from app.models import Organization
 from app.utils.audit import create_audit_log
 
@@ -56,6 +57,7 @@ POSTGRES_TABLES = [
     "audit_logs",         # child of users (org-scoped rows only)
     "webhooks",           # child of organizations
     "usage_billing_records",  # child of organizations
+    "message_counts",     # child of organizations
     "users",              # child of organizations
     "organizations",      # root
 ]
@@ -215,6 +217,7 @@ class OffboardingService:
 
     def _purge_postgres(self, org_id: UUID) -> dict:
         deleted = {}
+        allow_slow_statements(self.db)
         for table in POSTGRES_TABLES:
             result = self.db.execute(self._delete_sql(table), self._params(org_id))
             deleted[table] = result.rowcount

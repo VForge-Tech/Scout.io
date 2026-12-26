@@ -2,10 +2,11 @@ from collections import defaultdict
 from uuid import UUID
 
 from fastapi import APIRouter, Depends
-from sqlalchemy import func
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_db_admin, get_db_with_org, require_platform_admin
+from app.api.pagination import MAX_PAGE, Page
 from app.models import (
     AnalyticsEvent,
     ChatSession,
@@ -123,52 +124,61 @@ def submit_feedback(
     return {"status": "tracked"}
 
 
+def _organizations_with(column):
+    """Ids of the organizations that own at least one row of the column's table."""
+    return select(column).distinct()
+
+
+STEP_OWNERS = {
+    "has_chatbot": _organizations_with(Chatbot.organization_id),
+    "has_knowledge_source": _organizations_with(KnowledgeSource.organization_id),
+    "has_widget_session": _organizations_with(ChatSession.organization_id),
+    "has_teammate": select(User.organization_id)
+    .group_by(User.organization_id)
+    .having(func.count(User.id) >= 2),
+}
+
+
 @router.get("/admin/onboarding/funnel", response_model=OnboardingFunnelResponse)
 def get_onboarding_funnel(
+    page: Page = Depends(),
     admin: User = Depends(require_platform_admin),
     db: Session = Depends(get_db_admin),
 ):
-    orgs = db.query(Organization).order_by(Organization.created_at).all()
-    org_names = {org.id: org.name for org in orgs}
-
-    steps_by_org: dict[UUID, list[str]] = defaultdict(list)
-    for ev in (
-        db.query(AnalyticsEvent)
-        .filter(AnalyticsEvent.event_type == "onboarding.step")
-        .all()
-    ):
-        step = (ev.payload or {}).get("step")
-        if step:
-            steps_by_org[ev.organization_id].append(step)
-
-    feedback_events = (
-        db.query(AnalyticsEvent)
-        .filter(AnalyticsEvent.event_type == "feedback")
-        .order_by(AnalyticsEvent.timestamp.desc())
-        .all()
+    """Totals over all organizations, a page of them (newest first) and recent feedback."""
+    orgs = page.of(
+        db.query(Organization), Organization.created_at, Organization.id, newest_first=True
     )
+    org_ids = [org.id for org in orgs]
 
-    funnel = []
-    for org in orgs:
-        state = _compute_steps(db, org.id)
-        funnel.append(
-            FunnelOrgRow(
-                organization_id=org.id,
-                name=org.name,
-                created_at=org.created_at,
-                steps_completed=sorted(steps_by_org.get(org.id, [])),
-                has_chatbot=state["create_chatbot"],
-                has_knowledge_source=state["add_knowledge_source"],
-                has_widget_session=state["test_widget"],
-                has_teammate=state["invite_teammate"],
-            )
+    steps_by_org: dict[UUID, set[str]] = defaultdict(set)
+    for org_id, payload in db.query(AnalyticsEvent.organization_id, AnalyticsEvent.payload).filter(
+        AnalyticsEvent.event_type == "onboarding.step",
+        AnalyticsEvent.organization_id.in_(org_ids),
+    ):
+        if (payload or {}).get("step"):
+            steps_by_org[org_id].add(payload["step"])
+
+    done = {
+        step: set(db.scalars(owners.where(owners.selected_columns[0].in_(org_ids))))
+        for step, owners in STEP_OWNERS.items()
+    }
+    funnel = [
+        FunnelOrgRow(
+            organization_id=org.id,
+            name=org.name,
+            created_at=org.created_at,
+            steps_completed=sorted(steps_by_org[org.id]),
+            **{step: org.id in owners for step, owners in done.items()},
         )
+        for org in orgs
+    ]
 
     feedback = [
         FeedbackItem(
             id=ev.id,
             organization_id=ev.organization_id,
-            org_name=org_names.get(ev.organization_id),
+            org_name=org_name,
             chatbot_id=ev.chatbot_id,
             source_id=ev.source_id,
             rating=(ev.payload or {}).get("rating"),
@@ -176,17 +186,31 @@ def get_onboarding_funnel(
             context=(ev.payload or {}).get("context"),
             timestamp=ev.timestamp,
         )
-        for ev in feedback_events
+        for ev, org_name in db.query(AnalyticsEvent, Organization.name)
+        .join(Organization, Organization.id == AnalyticsEvent.organization_id)
+        .filter(AnalyticsEvent.event_type == "feedback")
+        .order_by(AnalyticsEvent.timestamp.desc())
+        .limit(MAX_PAGE)
     ]
+    rating = AnalyticsEvent.payload["rating"].as_string()
+    ratings = dict(
+        db.query(rating, func.count(AnalyticsEvent.id))
+        .filter(AnalyticsEvent.event_type == "feedback")
+        .group_by(rating)
+        .all()
+    )
+
+    def total(owners) -> int:
+        return db.scalar(select(func.count()).select_from(owners.subquery())) or 0
 
     summary = {
-        "total_organizations": len(funnel),
-        "with_chatbot": sum(1 for row in funnel if row.has_chatbot),
-        "with_knowledge_source": sum(1 for row in funnel if row.has_knowledge_source),
-        "with_widget_session": sum(1 for row in funnel if row.has_widget_session),
-        "with_teammate": sum(1 for row in funnel if row.has_teammate),
-        "feedback_up": sum(1 for item in feedback if item.rating == "up"),
-        "feedback_down": sum(1 for item in feedback if item.rating == "down"),
+        "total_organizations": db.scalar(select(func.count(Organization.id))) or 0,
+        "with_chatbot": total(STEP_OWNERS["has_chatbot"]),
+        "with_knowledge_source": total(STEP_OWNERS["has_knowledge_source"]),
+        "with_widget_session": total(STEP_OWNERS["has_widget_session"]),
+        "with_teammate": total(STEP_OWNERS["has_teammate"]),
+        "feedback_up": ratings.get("up", 0),
+        "feedback_down": ratings.get("down", 0),
     }
 
     return OnboardingFunnelResponse(summary=summary, funnel=funnel, feedback=feedback)

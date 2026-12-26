@@ -256,6 +256,37 @@ def get_source_analytics(
     )
 
 
+@router.get("/analytics/sources", response_model=list[SourceAnalyticsResponse])
+def list_source_analytics(
+    db: Session = Depends(get_db_with_org),
+    user: User = Depends(get_current_user),
+):
+    """Totals for every source that has any, so a page needs one request for all of them."""
+    rows = (
+        db.query(
+            DailyAnalytics.source_id,
+            func.coalesce(func.sum(DailyAnalytics.retrieval_count), 0),
+            func.coalesce(func.sum(DailyAnalytics.sync_success_count), 0),
+            func.coalesce(func.sum(DailyAnalytics.sync_failure_count), 0),
+        )
+        .filter(
+            DailyAnalytics.organization_id == user.organization_id,
+            DailyAnalytics.source_id.isnot(None),
+        )
+        .group_by(DailyAnalytics.source_id)
+        .all()
+    )
+    return [
+        SourceAnalyticsResponse(
+            source_id=source_id,
+            retrieval_count=retrievals,
+            sync_success_count=succeeded,
+            sync_failure_count=failed,
+        )
+        for source_id, retrievals, succeeded, failed in rows
+    ]
+
+
 @router.get("/admin/analytics/platform", response_model=PlatformAnalyticsResponse)
 def get_platform_analytics(
     db: Session = Depends(get_db_admin),

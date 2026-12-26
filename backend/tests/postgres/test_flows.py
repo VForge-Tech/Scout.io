@@ -49,6 +49,10 @@ def test_two_tenants_from_registration_to_answer(client, pgvector):
     for path in ("messages", "messages/stream"):
         r = client.post(f"/api/v1/widget/{path}", json={"content": "refunds?"}, headers=token)
         assert r.status_code == 200, r.text
+    [session] = client.get("/api/v1/organizations/me/sessions", headers=a).json()
+    stored = f"/api/v1/organizations/me/sessions/{session['id']}/messages"
+    assert [m["role"] for m in client.get(stored, headers=a).json()] == ["user", "assistant"] * 2
+    assert client.get(stored, headers=b).status_code == 404
     with platform_session() as db:
         roles = [m.role for m in db.query(Message).order_by(Message.created_at)]
         assert roles == ["user", "assistant"] * 2

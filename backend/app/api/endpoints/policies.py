@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_db_with_org
+from app.api.pagination import Page
 from app.models import Chatbot, Policy, User
 from app.schemas.policy import PolicyCreate, PolicyRead, PolicyUpdate
 
@@ -47,17 +48,18 @@ def _get_policy(db: Session, policy_id: UUID, org_id: UUID) -> Policy:
 )
 def list_policies(
     chatbot_id: UUID,
+    page: Page = Depends(),
     db: Session = Depends(get_db_with_org),
     user: User = Depends(get_current_user),
 ):
     _get_chatbot(db, chatbot_id, user)
-    return (
-        db.query(Policy)
-        .filter(
+    return page.of(
+        db.query(Policy).filter(
             Policy.organization_id == user.organization_id,
             Policy.chatbot_id == chatbot_id,
-        )
-        .all()
+        ),
+        Policy.created_at,
+        Policy.id,
     )
 
 
@@ -143,16 +145,17 @@ def delete_policy(
     response_model=list[PolicyRead],
 )
 def list_org_policies(
+    page: Page = Depends(),
     db: Session = Depends(get_db_with_org),
     user: User = Depends(get_current_user),
 ):
-    return (
-        db.query(Policy)
-        .filter(
+    return page.of(
+        db.query(Policy).filter(
             Policy.organization_id == user.organization_id,
             Policy.chatbot_id.is_(None),
-        )
-        .all()
+        ),
+        Policy.created_at,
+        Policy.id,
     )
 
 

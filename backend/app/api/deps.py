@@ -3,7 +3,7 @@ from uuid import UUID
 
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import APIKeyHeader, HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from app.core.security import decode_token
 from app.core.security.api_key_auth import API_KEY_PREFIX, authenticate_api_key
@@ -33,7 +33,12 @@ def _user_from_token(token: str, db: Session) -> User | None:
         bind_organization(db, payload["org_id"])
     else:
         bind_platform(db)
-    user = db.query(User).filter(User.id == UUID(payload["sub"])).first()
+    user = (
+        db.query(User)
+        .options(joinedload(User.organization))
+        .filter(User.id == UUID(payload["sub"]))
+        .first()
+    )
     if user is None or not user.is_active:
         return None
     bind_organization(db, user.organization_id)
@@ -59,6 +64,11 @@ def get_current_user(
     user = _user_from_token(bearer, db) if bearer else authenticate_api_key(api_key, db)
     if user is None:
         raise _unauthorized("Invalid or expired credentials")
+    # Platform admins keep access, so that they can lift a suspension.
+    if user.role != "platform_admin" and user.organization.suspended_at is not None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail="This organization is suspended"
+        )
     return user
 
 
@@ -129,11 +139,3 @@ def require_platform_admin(current_user: User = Depends(require_sign_in)) -> Use
         )
     return current_user
 
-
-def optional_current_user(
-    credentials: HTTPAuthorizationCredentials | None = Depends(security_scheme),
-    db: Session = Depends(get_db),
-) -> User | None:
-    if credentials is None:
-        return None
-    return _user_from_token(credentials.credentials, db)

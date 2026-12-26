@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_db_with_org
+from app.api.pagination import Page
 from app.models import User, Webhook
 from app.schemas.webhook import WebhookCreate, WebhookRead
 from app.utils.audit import create_audit_log
@@ -37,16 +38,17 @@ def create_webhook(
 
 @router.get("", response_model=list[WebhookRead])
 def list_webhooks(
+    page: Page = Depends(),
     db: Session = Depends(get_db_with_org),
     user: User = Depends(get_current_user),
 ):
-    return (
-        db.query(Webhook)
-        .filter(
+    return page.of(
+        db.query(Webhook).filter(
             Webhook.organization_id == user.organization_id,
             Webhook.is_active.is_(True),
-        )
-        .all()
+        ),
+        Webhook.created_at,
+        Webhook.id,
     )
 
 

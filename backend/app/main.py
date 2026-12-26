@@ -6,6 +6,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from app.api.pagination import NEXT_CURSOR
 from app.api.router import api_router
 from app.core.config import get_settings
 from app.core.middleware import RequestSizeLimitMiddleware, SecurityHeadersMiddleware
@@ -72,6 +73,7 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=[NEXT_CURSOR],
 )
 
 # Routers

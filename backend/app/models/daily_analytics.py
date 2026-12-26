@@ -1,6 +1,6 @@
 import uuid
 
-from sqlalchemy import JSON, Column, Date, DateTime, Float, ForeignKey, Integer, String, func
+from sqlalchemy import JSON, Column, Date, DateTime, Float, ForeignKey, Index, Integer, String, func
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 
 from app.db.base import Base
@@ -10,6 +10,9 @@ JsonType = JSON().with_variant(JSONB, "postgresql")
 
 class DailyAnalytics(Base):
     __tablename__ = "daily_analytics"
+    __table_args__ = (
+        Index("ix_daily_analytics_source_id", "source_id"),
+    )
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     date = Column(Date, nullable=False, index=True)

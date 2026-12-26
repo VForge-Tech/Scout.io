@@ -3,15 +3,15 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_db, optional_current_user
-from app.core.billing.limits import assert_message_quota
+from app.api.deps import get_db
+from app.core.billing.limits import count_message, take_message
 from app.core.config import get_settings
 from app.core.pipeline.response_pipeline import ResponsePipeline, sse_wrap, store_reply
 from app.core.rate_limit import hit, limit_address
 from app.core.security import create_access_token, decode_token
-from app.db.session import bind_organization, bind_platform
+from app.db.session import bind_organization, bind_platform, release_connection
 from app.models import ChatSession as SessionModel
-from app.models import Chatbot, Message, Organization, Policy, User
+from app.models import Chatbot, Message, Organization, Policy
 from app.schemas.widget import (
     WidgetMessageRequest,
     WidgetMessageResponse,
@@ -20,6 +20,13 @@ from app.schemas.widget import (
 )
 
 router = APIRouter(prefix="/widget", tags=["widget"])
+
+
+def _refuse_suspended(org: Organization) -> None:
+    if org.suspended_at is not None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail="This chatbot is not available"
+        )
 
 
 def _get_widget_session(db: Session, token: str) -> SessionModel:
@@ -40,6 +47,7 @@ def _get_widget_session(db: Session, token: str) -> SessionModel:
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Session not found",
         )
+    _refuse_suspended(session.organization)
     return session
 
 
@@ -102,6 +110,7 @@ def create_widget_session(
         )
 
     bind_organization(db, chatbot.organization_id)
+    _refuse_suspended(chatbot.organization)
     session = SessionModel(
         organization_id=chatbot.organization_id,
         chatbot_id=chatbot.id,
@@ -138,9 +147,7 @@ def send_widget_message(
     _check_session_id(payload, session)
     hit("widget-visitor", str(session.id), get_settings().rate_limit_per_session)
     hit("widget-org", str(session.organization_id), get_settings().rate_limit_per_org)
-    org = db.query(Organization).filter(Organization.id == session.organization_id).first()
-    assert_message_quota(db, org)
-
+    take_message(db, session.organization)
     user_msg = Message(
         session_id=session.id,
         role="user",
@@ -148,16 +155,16 @@ def send_widget_message(
         metadata_=payload.metadata,
     )
     db.add(user_msg)
-    db.commit()
-
     chatbot, policies, reranker_enabled = _chatbot_context(db, session)
+    session_id, org_id, chatbot_id = session.id, session.organization_id, session.chatbot_id
+    release_connection(db, chatbot, *policies)
 
     pipeline = ResponsePipeline()
     result = pipeline.run(
         query=payload.content,
-        session_id=str(session.id),
-        organization_id=str(session.organization_id),
-        chatbot_id=str(session.chatbot_id) if session.chatbot_id else None,
+        session_id=str(session_id),
+        organization_id=str(org_id),
+        chatbot_id=str(chatbot_id),
         behaviour=chatbot.behaviour if chatbot else "balanced",
         db=db,
         policies=policies,
@@ -172,8 +179,9 @@ def send_widget_message(
 
         response.headers["X-Pipeline-Timings"] = json.dumps(timings)
 
+    count_message(db, org_id)
     bot_msg = Message(
-        session_id=session.id,
+        session_id=session_id,
         role="assistant",
         content=result["reply"],
     )
@@ -182,7 +190,7 @@ def send_widget_message(
 
     return WidgetMessageResponse(
         reply=result["reply"],
-        session_id=str(session.id),
+        session_id=str(session_id),
     )
 
 
@@ -206,9 +214,7 @@ def send_widget_message_stream(
     _check_session_id(payload, session)
     hit("widget-visitor", str(session.id), get_settings().rate_limit_per_session)
     hit("widget-org", str(session.organization_id), get_settings().rate_limit_per_org)
-    org = db.query(Organization).filter(Organization.id == session.organization_id).first()
-    assert_message_quota(db, org)
-
+    take_message(db, session.organization)
     user_msg = Message(
         session_id=session.id,
         role="user",
@@ -216,9 +222,9 @@ def send_widget_message_stream(
         metadata_=payload.metadata,
     )
     db.add(user_msg)
-    db.commit()
-
     chatbot, policies, reranker_enabled = _chatbot_context(db, session)
+    session_id, org_id, chatbot_id = session.id, session.organization_id, session.chatbot_id
+    release_connection(db, chatbot, *policies)
 
     pipeline = ResponsePipeline()
     return StreamingResponse(
@@ -226,16 +232,17 @@ def send_widget_message_stream(
             store_reply(
                 pipeline.run_stream(
                     query=payload.content,
-                    session_id=str(session.id),
-                    organization_id=str(session.organization_id),
-                    chatbot_id=str(session.chatbot_id) if session.chatbot_id else None,
+                    session_id=str(session_id),
+                    organization_id=str(org_id),
+                    chatbot_id=str(chatbot_id),
                     behaviour=chatbot.behaviour if chatbot else "balanced",
                     db=db,
                     policies=policies,
                     reranker_enabled=reranker_enabled,
                 ),
                 db,
-                session.id,
+                session_id,
+                org_id,
             )
         ),
         media_type="text/event-stream",

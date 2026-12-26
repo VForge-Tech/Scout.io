@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_db_with_org
 from app.core.knowledge.engine import KnowledgeEngine
+from app.db.session import release_connection
 from app.models import Chatbot, Policy, User
 
 router = APIRouter(prefix="/debug", tags=["debug"])
@@ -46,9 +47,11 @@ def debug_retrieve(
     reranker_enabled = (
         chatbot.config.get("reranker_enabled") if chatbot and chatbot.config else None
     )
+    org_id = str(user.organization_id)
+    release_connection(db, chatbot, *policies)
     results = engine.retrieve(
         query=query,
-        organization_id=str(user.organization_id),
+        organization_id=org_id,
         chatbot_id=str(chatbot.id) if chatbot else None,
         policies=policies,
         top_k=top_k,
@@ -57,7 +60,7 @@ def debug_retrieve(
 
     return {
         "query": query,
-        "organization_id": str(user.organization_id),
+        "organization_id": org_id,
         "chatbot_id": str(chatbot.id) if chatbot else None,
         "reranker_enabled": reranker_enabled,
         "results_count": len(results),

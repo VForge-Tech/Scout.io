@@ -1,9 +1,11 @@
+from datetime import datetime, timezone
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from app.api.pagination import MAX_PAGE, Page
 from app.api.deps import get_db_admin, get_db_with_org, require_admin, require_platform_admin
 from app.core.rate_limit import client_address
 from app.domain.offboarding import OffboardingService
@@ -30,10 +32,11 @@ router = APIRouter(prefix="/admin", tags=["admin"])
 
 @router.get("/organizations", response_model=list[OrganizationRead])
 def list_organizations(
+    page: Page = Depends(),
     db: Session = Depends(get_db_admin),
     admin: User = Depends(require_platform_admin),
 ):
-    return db.query(Organization).all()
+    return page.of(db.query(Organization), Organization.created_at, Organization.id)
 
 
 @router.get("/organizations/{org_id}", response_model=OrganizationRead)
@@ -66,9 +69,18 @@ def update_organization(
             detail="Organization not found",
         )
 
-    current_config = org.configuration or {}
-    current_config.update(payload)
-    org.configuration = current_config
+    changes = dict(payload)
+    if "suspended" in changes:
+        # Its own column: tenants can replace their configuration.
+        suspend = changes.pop("suspended")
+        if not isinstance(suspend, bool):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="suspended must be true or false",
+            )
+        org.suspended_at = datetime.now(timezone.utc) if suspend else None
+    # A new dict: changing the loaded one in place is not saved.
+    org.configuration = {**(org.configuration or {}), **changes}
     db.commit()
 
     create_audit_log(
@@ -238,8 +250,8 @@ def update_system_config(
 
 @router.get("/audit-logs", response_model=list[AuditLogRead])
 def list_audit_logs(
-    limit: int = 50,
-    offset: int = 0,
+    limit: int = Query(50, ge=1, le=MAX_PAGE),
+    offset: int = Query(0, ge=0),
     db: Session = Depends(get_db_admin),
     admin: User = Depends(require_platform_admin),
 ):
@@ -256,8 +268,8 @@ def list_audit_logs(
 
 @router.get("/llm-usage", response_model=list[LLMUsageRead])
 def list_llm_usage(
-    limit: int = 100,
-    offset: int = 0,
+    limit: int = Query(100, ge=1, le=MAX_PAGE),
+    offset: int = Query(0, ge=0),
     db: Session = Depends(get_db_admin),
     admin: User = Depends(require_platform_admin),
 ):
