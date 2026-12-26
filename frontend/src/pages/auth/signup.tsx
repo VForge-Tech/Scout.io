@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useRouter } from 'next/router';
 import Link from 'next/link';
-import { extractApiError } from '../../lib/api';
+import { apiUrl, extractApiError } from '../../lib/api';
 
 export default function SignupPage() {
   const [fullName, setFullName] = useState('');
@@ -17,7 +17,7 @@ export default function SignupPage() {
     setError('');
     setLoading(true);
     try {
-      const res = await fetch('/api/v1/auth/register', {
+      const res = await fetch(apiUrl('/auth/register'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, password, full_name: fullName, organization_name: organizationName }),

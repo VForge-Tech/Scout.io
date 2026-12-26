@@ -33,6 +33,14 @@ export async function extractApiError(res: Response): Promise<string> {
 
 const API_BASE = resolveApiBase(process.env.NEXT_PUBLIC_API_URL);
 
+/**
+ * Absolute URL of an API path. The dashboard is static files that may be on a
+ * different host from the API, so a relative `/api/...` does not reach it.
+ */
+export function apiUrl(path: string): string {
+  return `${API_BASE}${path}`;
+}
+
 interface RequestOptions {
   method?: string;
   body?: unknown;
@@ -66,7 +74,8 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
 
   if (!res.ok) {
     const error = await res.json().catch(() => ({ detail: res.statusText }));
-    if (res.status === 401 || res.status === 403) {
+    // 403 means signed in but not allowed; only 401 ends the session.
+    if (res.status === 401) {
       if (typeof window !== 'undefined') {
         localStorage.removeItem('access_token');
         localStorage.removeItem('refresh_token');

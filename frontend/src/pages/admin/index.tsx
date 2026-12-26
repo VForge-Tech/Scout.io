@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import AdminLayout from '../../components/AdminLayout';
+import { api } from '../../lib/api';
 import { usePolling } from '../../lib/usePolling';
 
 export default function AdminDashboard() {
@@ -8,11 +9,7 @@ export default function AdminDashboard() {
   const [error, setError] = useState('');
 
   const fetchStats = useCallback(async () => {
-    const res = await fetch('/api/v1/admin/stats', {
-      headers: { Authorization: `Bearer ${localStorage.getItem('access_token')}` },
-    });
-    if (!res.ok) throw new Error('Failed');
-    const d = await res.json();
+    const d = await api.get<any>('/admin/stats');
     setStats(d);
     setError('');
     return d;

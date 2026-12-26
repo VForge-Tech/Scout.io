@@ -1,17 +1,13 @@
 import { useEffect, useState } from 'react';
 import DeveloperLayout from '../../components/DeveloperLayout';
+import { fetchArray } from '../../lib/api';
 
 export default function DeveloperDashboard() {
   const [keys, setKeys] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    fetch('/api/v1/developer/api-keys', {
-      headers: { Authorization: `Bearer ${localStorage.getItem('access_token')}` },
-    })
-      .then((r) => r.json())
-      .then((d) => { setKeys(d); setLoading(false); })
-      .catch(() => setLoading(false));
+    fetchArray<any>('/developer/api-keys').then((d) => { setKeys(d); setLoading(false); });
   }, []);
 
   return (

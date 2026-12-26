@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import AdminLayout from '../../components/AdminLayout';
+import { api, fetchArray } from '../../lib/api';
 
 export default function AdminSettings() {
   const [configs, setConfigs] = useState<any[]>([]);
@@ -8,29 +9,23 @@ export default function AdminSettings() {
   const [message, setMessage] = useState('');
 
   useEffect(() => {
-    fetch('/api/v1/admin/system-config', {
-      headers: { Authorization: `Bearer ${localStorage.getItem('access_token')}` },
-    })
-      .then((r) => r.json())
-      .then(setConfigs)
-      .catch(() => {});
+    fetchArray<any>('/admin/system-config').then(setConfigs);
   }, []);
 
   const saveConfig = async (key: string) => {
+    let parsed: unknown;
     try {
-      const parsed = JSON.parse(editValue);
-      await fetch(`/api/v1/admin/system-config/${key}`, {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${localStorage.getItem('access_token')}`,
-        },
-        body: JSON.stringify(parsed),
-      });
-      setMessage(`Config "${key}" updated`);
-      setEditing(null);
+      parsed = JSON.parse(editValue);
     } catch {
       setMessage('Invalid JSON value');
+      return;
+    }
+    try {
+      await api.put(`/admin/system-config/${key}`, parsed);
+      setMessage(`Config "${key}" updated`);
+      setEditing(null);
+    } catch (e: any) {
+      setMessage(`Could not save "${key}": ${e.message}`);
     }
   };
 
