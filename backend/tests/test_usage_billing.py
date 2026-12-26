@@ -1,5 +1,6 @@
 import uuid
 from datetime import datetime, timezone
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -188,6 +189,39 @@ def test_aggregate_falls_back_when_addon_fails(db, monkeypatch):
     assert record.reported_to_razorpay is False
     assert record.razorpay_addon_id is None
     assert record.overage_tokens == 100_000
+
+
+@pytest.mark.parametrize("arrived", [True, False])
+def test_an_addon_with_an_unknown_result_is_looked_up_first(db, monkeypatch, arrived):
+    from app.tasks import billing_tasks
+
+    org, _ = _make_org_user(db)
+    _add_usage(db, org, prompt=1_050_000, completion=50_000)
+    at_razorpay, answers = [], [TimeoutError("no answer"), None]
+
+    def create(subscription_id, data):
+        error = answers.pop(0)
+        if arrived or error is None:
+            at_razorpay.append(
+                {"id": "addon_1", "subscription_id": subscription_id, "item": data["item"]}
+            )
+        if error:
+            raise error
+        return at_razorpay[-1]
+
+    other = {"id": "addon_0", "subscription_id": "sub_other", "item": {"name": "x"}}
+    razorpay = SimpleNamespace(
+        subscription=SimpleNamespace(createAddon=create),
+        addon=SimpleNamespace(all=lambda data: {"items": [other, *at_razorpay][data["skip"] :]}),
+    )
+    monkeypatch.setattr("app.core.billing.razorpay_client.get_client", lambda: razorpay)
+    monkeypatch.setattr("app.core.billing.limits.billing_enabled", lambda: True)
+
+    for reported in (False, True, True):
+        billing_tasks.aggregate_usage_billing()
+        db.expire_all()
+        assert db.query(UsageBillingRecord).one().reported_to_razorpay is reported
+    assert len(at_razorpay) == 1
 
 
 def test_aggregate_does_not_report_without_subscription(db, monkeypatch):

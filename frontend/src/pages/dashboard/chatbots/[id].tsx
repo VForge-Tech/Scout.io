@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/router';
 import { api } from '../../../lib/api';
+import { addSource } from '../../../lib/sources';
 import DashboardLayout from '../../../components/DashboardLayout';
 
 interface Chatbot {
@@ -156,7 +157,7 @@ export default function ChatbotEdit() {
     setSourceSaving(true);
     setSourceError('');
     try {
-      await api.post(`/chatbots/${chatbotId}/knowledge-sources`, {
+      const warning = await addSource(chatbotId, {
         source_type: sourceType,
         uri: sourceUri,
         connector_type: sourceConnector || null,
@@ -167,6 +168,7 @@ export default function ChatbotEdit() {
       setShowSourceForm(false);
       const srcs = await api.getAll<KnowledgeSource>(`/chatbots/${chatbotId}/knowledge-sources`);
       setSources(srcs);
+      if (warning) setError(warning);
     } catch (e: any) {
       setSourceError(e.message);
     } finally {

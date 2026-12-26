@@ -57,7 +57,11 @@ class Settings(BaseSettings):
     redis_optimization_cache_ttl: int = 600
 
     celery_broker_url: str = ""
-    celery_result_backend: str = ""
+    celery_result_backend: str = ""  # optional; no task result is read
+    # A job whose worker gave no sign for this long is started again elsewhere.
+    job_lease_seconds: int = 120
+    # Sources of one organization being indexed at the same time.
+    max_syncs_per_organization: int = 2
 
     # Razorpay billing (test-mode keys; provisioned via Vault in production)
     razorpay_key_id: str | None = None

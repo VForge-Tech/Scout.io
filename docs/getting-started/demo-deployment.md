@@ -13,7 +13,7 @@ Three compose files layer on top of the base `docker/docker-compose.yml`:
 |------|---------|
 | `docker/docker-compose.yml` | Base: vault, backend, postgres, redis; qdrant/ollama/reranker under the `full` profile |
 | `docker/docker-compose.dev.yml` | Dev overlay: backend hot-reload (`--reload`, bind mount) |
-| `docker/docker-compose.prod.yml` | Prod overlay: nginx (TLS), Celery workers/beat, qdrant/ollama/pgvector, observability stack, backup |
+| `docker/docker-compose.prod.yml` | Prod overlay: nginx (TLS), RabbitMQ, Celery workers, qdrant/ollama/pgvector, observability stack, backup |
 
 Profiles on the base file: `full` (qdrant, ollama, reranker), `ollama`,
 `pgvector`. The prod overlay enables `full` for qdrant/ollama and adds pgvector
@@ -37,8 +37,8 @@ under `pgvector`.
 |---------|-------|
 | frontend | build `../frontend`, port 3000, needs `frontend/.env` |
 | nginx | `nginx:alpine`, ports 80/443, TLS, proxies `/api/`, `/ws`, `/health`, `/docs`, `/redoc`, `/openapi.json`, `/` |
-| celery_worker / celery_billing_worker | embedding + billing task workers |
-| celery_beat / celery_billing_beat | scheduled analytics + billing aggregation |
+| rabbitmq | job broker; needs `RABBITMQ_PASSWORD`, and `celery_broker_url` as `amqp://scout:<password>@rabbitmq:5672//` |
+| celery_worker / celery_jobs_worker | ingestion, and all other jobs including the daily ones |
 | prometheus / grafana / loki / promtail / alertmanager | Observability stack (see `docs/operations/monitoring-observability.md`) |
 | backup | Nightly Postgres + Qdrant backup to S3 (see `docs/operations/disaster-recovery.md`) |
 

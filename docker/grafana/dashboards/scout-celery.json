@@ -1,19 +1,33 @@
 {
   "uid": "scout-celery",
   "title": "Scout Celery",
-  "tags": ["scout", "celery"],
+  "tags": [
+    "scout",
+    "celery"
+  ],
   "timezone": "browser",
   "schemaVersion": 39,
   "version": 1,
   "refresh": "30s",
-  "time": { "from": "now-6h", "to": "now" },
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
   "panels": [
     {
       "type": "timeseries",
       "title": "Queue Depth (celery)",
       "id": 1,
-      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
-      "datasource": { "type": "prometheus", "uid": "scout-prom" },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 0
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "scout-prom"
+      },
       "targets": [
         {
           "expr": "scout_celery_queue_depth",
@@ -25,53 +39,78 @@
       "type": "timeseries",
       "title": "Queue Growth (delta over 10m)",
       "id": 2,
-      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
-      "datasource": { "type": "prometheus", "uid": "scout-prom" },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 0
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "scout-prom"
+      },
       "targets": [
         {
-          "expr": "increase(scout_celery_queue_depth[10m])",
+          "expr": "delta(scout_celery_queue_depth[10m])",
           "legendFormat": "{{queue}}"
         }
       ]
     },
     {
       "type": "timeseries",
-      "title": "Task Success / Failure Rate",
+      "title": "Background jobs by status",
       "id": 3,
-      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
-      "datasource": { "type": "prometheus", "uid": "scout-prom" },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "scout-prom"
+      },
       "targets": [
         {
-          "expr": "sum by (task) (rate(scout_celery_tasks_total{state=\"success\"}[5m]))",
-          "legendFormat": "ok {{task}}"
-        },
-        {
-          "expr": "sum by (task) (rate(scout_celery_tasks_total{state=\"failure\"}[5m]))",
-          "legendFormat": "fail {{task}}"
+          "expr": "max by (status) (scout_jobs)",
+          "legendFormat": "{{status}}"
         }
       ]
     },
     {
       "type": "stat",
-      "title": "Task Failure Rate (15m)",
+      "title": "Jobs not picked up in time",
       "id": 4,
-      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 8 },
-      "datasource": { "type": "prometheus", "uid": "scout-prom" },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "scout-prom"
+      },
       "targets": [
         {
-          "expr": "sum(rate(scout_celery_tasks_total{state=\"failure\"}[15m])) / (sum(rate(scout_celery_tasks_total{state=\"failure\"}[15m])) + sum(rate(scout_celery_tasks_total{state=\"success\"}[15m])))",
-          "legendFormat": "failure rate"
+          "expr": "max(scout_jobs_overdue)",
+          "legendFormat": "overdue"
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "percentunit",
+          "unit": "short",
           "thresholds": {
             "mode": "absolute",
             "steps": [
-              { "color": "green", "value": null },
-              { "color": "yellow", "value": 0.1 },
-              { "color": "red", "value": 0.2 }
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
             ]
           }
         }

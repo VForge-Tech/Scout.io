@@ -1,6 +1,6 @@
-"""Usage-based billing aggregation Celery beat task.
+"""Usage-based billing.
 
-Runs daily (see ``beat_schedule``) and, for each organization that consumed
+Runs daily (see ``_billing_job``) and, for each organization that consumed
 tokens in the current billing period:
 
 - Aggregates LLMUsage rows into total prompt/completion tokens + estimated cost.
@@ -17,34 +17,15 @@ tokens in the current billing period:
 """
 
 import logging
-from datetime import date, datetime, timezone
+from datetime import datetime, time, timezone
 
-from celery import Celery
-from celery.schedules import crontab
+from sqlalchemy.orm import Session
 
-from app.core.config import get_settings
-from app.core.metrics import register_celery_metrics
+from app.celery_app import celery_app
+from app.core import jobs
+from app.models import BackgroundJob
 
 logger = logging.getLogger(__name__)
-settings = get_settings()
-register_celery_metrics()
-
-celery_app = Celery(
-    "scout-billing",
-    broker=settings.celery_broker_url,
-    backend=settings.celery_result_backend,
-    broker_connection_retry_on_startup=False,
-    include=["app.tasks.billing_tasks", "app.tasks.analytics_tasks"],
-)
-celery_app.conf.broker_connection_timeout = 2
-celery_app.conf.result_backend_timeout = 2
-
-celery_app.conf.beat_schedule = {
-    "aggregate-usage-billing-daily": {
-        "task": "app.tasks.billing_tasks.aggregate_usage_billing",
-        "schedule": crontab(hour=3, minute=0),
-    },
-}
 
 SOFT_LIMIT_RATIO = 0.8
 
@@ -70,9 +51,13 @@ def _month_bounds(period: str | None) -> tuple[datetime, datetime, str]:
 
 
 def _report_overage_to_razorpay(
-    org, overage_tokens: int, overage_cost: int, period_key: str
+    db: Session, org, record, overage_tokens: int, overage_cost: int, period_key: str
 ) -> tuple[bool, str | None]:
-    """Attempt a Razorpay add-on for the overage. Returns (reported, addon_id)."""
+    """Attempt a Razorpay add-on for the overage. Returns (reported, addon_id).
+
+    Razorpay does not deduplicate add-ons, so the attempt is recorded before the
+    call. If an earlier one has no result, its add-on is looked for first.
+    """
     from app.core.billing import razorpay_client
     from app.core.billing.limits import billing_enabled
     from app.core.billing.pricing import overage_amount_paise, trim_overage_for_addon
@@ -90,10 +75,18 @@ def _report_overage_to_razorpay(
     if amount_paise <= 0:
         return False, None
 
+    name = f"Token overage — {period_key}"
+    subscription_id = org.razorpay_subscription_id
     try:
+        if record.report_started_at is not None:
+            existing = razorpay_client.find_addon(subscription_id, name)
+            if existing:
+                return True, existing
+        record.report_started_at = datetime.now(timezone.utc)
+        db.commit()
         addon = razorpay_client.create_addon(
-            subscription_id=org.razorpay_subscription_id,
-            name=f"Token overage — {period_key}",
+            subscription_id=subscription_id,
+            name=name,
             amount_paise=amount_paise,
             description=(
                 f"{billable:,} tokens over the {plan.name} plan's included "
@@ -198,7 +191,7 @@ def aggregate_usage_billing(period: str | None = None):
                 and plan.price_inr > 0
             ):
                 reported, addon_id = _report_overage_to_razorpay(
-                    org, overage_tokens, overage_cost, period_key
+                    db, org, record, overage_tokens, overage_cost, period_key
                 )
                 record.reported_to_razorpay = reported
                 record.razorpay_addon_id = addon_id
@@ -251,9 +244,10 @@ def aggregate_usage_billing(period: str | None = None):
             "organizations": len(results),
             "records": results,
         }
-    except Exception as e:
-        logger.exception("Usage billing aggregation failed")
-        db.rollback()
-        return {"status": "failed", "error": str(e)}
     finally:
         db.close()
+
+
+@jobs.job("billing.usage", "billing", daily_at=time(3, 0))
+def _billing_job(_db: Session, _job: BackgroundJob) -> None:
+    aggregate_usage_billing()

@@ -1,16 +1,20 @@
+import hashlib
+import json
 from datetime import datetime, timezone
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
 from app.api.deps import get_db, get_db_with_org, require_sign_in
+from app.api.idempotency import Once
 from app.core.rate_limit import client_address
 from app.core.billing import razorpay_client
 from app.core.billing.limits import billing_enabled, usage_summary
 from app.core.billing.plans import PLANS, PlanTier, get_plan
 from app.db.session import bind_platform
-from app.models import Organization, User
+from app.models import AuditLog, InboundEvent, Organization, User
 from app.schemas.billing import (
     CancelSubscriptionRequest,
     CancelSubscriptionResponse,
@@ -77,6 +81,7 @@ def create_checkout_session(
     request: Request,
     db: Session = Depends(get_db_with_org),
     user: User = Depends(require_sign_in),
+    once: Once = Depends(),
 ):
     """Create a Razorpay Subscription for the plan the user selects.
 
@@ -114,6 +119,13 @@ def create_checkout_session(
 
     org.razorpay_customer_id = customer["id"]
     org.razorpay_subscription_id = subscription["id"]
+    created = CheckoutSessionResponse(
+        subscription_id=subscription["id"],
+        checkout_url=subscription.get("short_url"),
+        plan=plan.key,
+        status=subscription.get("status", "created"),
+    )
+    once.save(created)
     db.commit()
 
     create_audit_log(
@@ -129,12 +141,7 @@ def create_checkout_session(
         ip_address=client_address(request),
     )
 
-    return CheckoutSessionResponse(
-        subscription_id=subscription["id"],
-        checkout_url=subscription.get("short_url"),
-        plan=plan.key,
-        status=subscription.get("status", "created"),
-    )
+    return created
 
 
 @router.get(
@@ -343,6 +350,10 @@ async def razorpay_webhook(request: Request, db: Session = Depends(get_db)):
     trusting any event. Handles subscription.activated, subscription.charged,
     subscription.cancelled, and subscription.halted, updating the org's plan and
     status accordingly. Unsigned or invalidly-signed payloads are rejected.
+
+    Razorpay sends an event again when it gets no answer in time, and in any
+    order, so an event id counts once and an event older than the last one
+    applied changes nothing.
     """
     _require_billing_enabled()
     raw_body = await request.body()
@@ -353,9 +364,6 @@ async def razorpay_webhook(request: Request, db: Session = Depends(get_db)):
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Invalid Razorpay webhook signature",
         )
-
-    import json
-
     try:
         event = json.loads(raw_body)
     except json.JSONDecodeError:
@@ -363,7 +371,23 @@ async def razorpay_webhook(request: Request, db: Session = Depends(get_db)):
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Invalid JSON payload",
         )
+    event_id = request.headers.get("X-Razorpay-Event-Id")
+    if not event_id or len(event_id) > 100:
+        event_id = hashlib.sha256(raw_body).hexdigest()
+    # The same event may be waiting for this one's transaction, so not on the event loop.
+    return await run_in_threadpool(_apply_razorpay_event, db, event, event_id)
 
+
+# subscription event -> (plan_status, audit action)
+_SUBSCRIPTION_EVENTS = {
+    "subscription.activated": ("active", "billing.plan_activated"),
+    "subscription.charged": ("active", "billing.subscription_charged"),
+    "subscription.cancelled": ("cancelled", "billing.plan_cancelled"),
+    "subscription.halted": ("halted", "billing.plan_halted"),
+}
+
+
+def _apply_razorpay_event(db: Session, event: dict, event_id: str) -> WebhookResponse:
     bind_platform(db)  # signature checked; the event names the organization
     event_type = event.get("event", "")
     entity = (event.get("payload") or {}).get("subscription") or {}
@@ -372,58 +396,53 @@ async def razorpay_webhook(request: Request, db: Session = Depends(get_db)):
     notes = subscription_data.get("notes") or {}
     org_id = notes.get("organization_id")
 
-    if not org_id:
-        # Fall back to matching by stored subscription id
-        org = (
-            db.query(Organization)
-            .filter(Organization.razorpay_subscription_id == sub_id)
-            .first()
-        ) if sub_id else None
-    else:
+    query = db.query(Organization).with_for_update()  # events of one organization in turn
+    org = None
+    if org_id:
         try:
-            org = _get_org(db, UUID(str(org_id)))
-        except HTTPException:
-            org = None
-
+            org = query.filter(Organization.id == UUID(str(org_id))).first()
+        except ValueError:
+            pass
+    elif sub_id:
+        # Fall back to matching by stored subscription id
+        org = query.filter(Organization.razorpay_subscription_id == sub_id).first()
     if not org:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Organization not found for webhook event",
         )
-
-    plan_key = notes.get("plan") or org.plan
-
-    if event_type == "subscription.activated":
-        org.plan = plan_key
-        org.plan_status = "active"
-        org.razorpay_subscription_id = sub_id or org.razorpay_subscription_id
-        action = "billing.plan_activated"
-    elif event_type == "subscription.charged":
-        org.plan_status = "active"
-        action = "billing.subscription_charged"
-    elif event_type == "subscription.cancelled":
-        org.plan_status = "cancelled"
-        action = "billing.plan_cancelled"
-    elif event_type == "subscription.halted":
-        org.plan_status = "halted"
-        action = "billing.plan_halted"
-    else:
+    if event_type not in _SUBSCRIPTION_EVENTS:
         # Acknowledge but ignore unknown subscription events
-        db.rollback()
         return WebhookResponse(status="ignored", event=event_type)
+    if db.get(InboundEvent, ("razorpay", event_id)):
+        return WebhookResponse(status="duplicate", event=event_type)
+    db.add(InboundEvent(provider="razorpay", event_id=event_id, organization_id=org.id))
 
-    db.commit()
+    happened = _to_dt(event.get("created_at"))
+    applied = org.billing_event_at
+    if applied is not None and applied.tzinfo is None:  # SQLite
+        applied = applied.replace(tzinfo=timezone.utc)
+    if happened and applied and happened < applied:
+        db.commit()
+        return WebhookResponse(status="outdated", event=event_type)
 
-    create_audit_log(
-        db,
-        action=action,
-        organization_id=org.id,
-        details={
-            "event": event_type,
-            "subscription_id": sub_id,
-            "plan": org.plan,
-            "plan_status": org.plan_status,
-        },
+    org.billing_event_at = happened or applied
+    org.plan_status, action = _SUBSCRIPTION_EVENTS[event_type]
+    if event_type == "subscription.activated":
+        org.plan = notes.get("plan") or org.plan
+        org.razorpay_subscription_id = sub_id or org.razorpay_subscription_id
+    db.add(
+        AuditLog(
+            action=action,
+            organization_id=org.id,
+            details={
+                "event": event_type,
+                "event_id": event_id,
+                "subscription_id": sub_id,
+                "plan": org.plan,
+                "plan_status": org.plan_status,
+            },
+        )
     )
-
+    db.commit()
     return WebhookResponse(status="ok", event=event_type)

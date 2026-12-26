@@ -34,7 +34,7 @@ groups:
     rules:
       - alert: CeleryQueueGrowing
         expr: |
-          increase(scout_celery_queue_depth[10m]) > 0
+          delta(scout_celery_queue_depth[10m]) > 0
           and on(queue) scout_celery_queue_depth > 10
         for: 5m
         labels:
@@ -42,23 +42,30 @@ groups:
           team: platform
         annotations:
           summary: "Celery queue {{ $labels.queue }} is growing"
-          description: "Queue {{ $labels.queue }} depth is {{ $labels.scout_celery_queue_depth }} and increasing over the last 10 minutes."
+          description: "Queue {{ $labels.queue }} depth is above 10 and increasing over the last 10 minutes."
           grafana_dashboard: "Celery"
           grafana_url: "http://grafana:3000/d/scout-celery"
 
-      - alert: CeleryTaskFailureRateHigh
-        expr: |
-          (sum(rate(scout_celery_tasks_total{state="failure"}[15m]))
-           /
-           (sum(rate(scout_celery_tasks_total{state="failure"}[15m])) + sum(rate(scout_celery_tasks_total{state="success"}[15m]))))
-          > 0.2
-        for: 10m
+      - alert: JobsGivenUp
+        expr: max(delta(scout_jobs{status="dead"}[30m])) > 0
         labels:
           severity: warning
           team: platform
         annotations:
-          summary: "High Celery task failure rate"
-          description: "More than 20% of Celery tasks have failed over the last 15 minutes."
+          summary: "A background job failed at every attempt"
+          description: "GET /api/v1/admin/jobs lists the jobs with their errors; POST /api/v1/admin/jobs/{id}/retry runs one again."
+          grafana_dashboard: "Celery"
+          grafana_url: "http://grafana:3000/d/scout-celery"
+
+      - alert: JobsNotPickedUp
+        expr: max(scout_jobs_overdue) > 0
+        for: 5m
+        labels:
+          severity: critical
+          team: platform
+        annotations:
+          summary: "Background jobs are not being picked up"
+          description: "{{ $value }} jobs are overdue. No worker is running, or the workers cannot reach the broker. Nothing is lost; they start when a worker is back."
           grafana_dashboard: "Celery"
           grafana_url: "http://grafana:3000/d/scout-celery"
 

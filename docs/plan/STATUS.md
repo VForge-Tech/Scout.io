@@ -18,13 +18,13 @@ Last updated: 2026-12-26.
 Not tested at the baseline: Docker images and compose files, real model calls,
 load, backup and restore.
 
-## Latest full run (phase 5 branch, same machine)
+## Latest full run (phase 3 branch, same machine)
 
 | Check | Result |
 |---|---|
-| Backend tests (SQLite, in-memory Redis and Qdrant) | 484 passed in 49 s with 7 workers |
-| Backend tests (PostgreSQL 16.2, pgvector 0.6.2, application role) | 37 passed |
-| Frontend (unchanged since phase 4) | 15 passed; type check and build pass |
+| Backend tests (SQLite, in-memory Redis and Qdrant) | 519 passed in 45 s with 7 workers |
+| Backend tests (PostgreSQL 16.2, pgvector 0.6.2, application role) | 42 passed, and 2 more with a broker |
+| Frontend | 17 passed; type check and build pass |
 | Widget (unchanged since phase 4) | 10 passed; type check and build pass |
 | Load, 40 users (phase 2; not repeated) | [Before and after](../operations/monitoring-observability.md#results-data-path-2026-12-26) |
 | Built dashboard in a browser, against the seeded database | Sign-in, knowledge sources and analytics load; no console errors |
@@ -35,7 +35,8 @@ Not tested: running the compose files or the published images, any real
 model or embedding call, MySQL sources, the hosted API, backup and restore, the
 changed platform admin pages in a browser.
 
-Before the next deployment: sync every knowledge source again (chunk ids and the
+Before the next deployment: set `RABBITMQ_PASSWORD` (or keep Redis as broker), start
+with `--remove-orphans`, let organizations create webhook secrets, sync every knowledge source again (chunk ids and the
 embedding model changed), and read "Two database roles" in the
 [system architecture](../architecture/system-architecture.md).
 
@@ -76,6 +77,23 @@ embedding model changed), and read "Two database roles" in the
 | 2.9 | Roles within an organization | blocked | Permission table tested per role | | Needs the owner's decision below |
 | 2.10 | Retention of messages and events | blocked | Batched deletes by plan | | Needs the owner's decision below |
 
+## Phase 3: background work
+
+| Id | Checkpoint | State | Acceptance | Commit | Evidence |
+|---|---|---|---|---|---|
+| 3.1 | One Celery app, named queues, daily jobs without beat | done | Every worker knows every task; analytics run daily | this branch | `test_jobs.py`; a real worker lists them. Before, daily analytics never ran |
+| 3.2 | Jobs table: outbox, claims, retries, dead letters | done | Broker down, message lost or repeated, claim lost: each ends in one result | this branch | `test_jobs.py`; `tests/postgres/test_jobs.py` with 4 relays and 8 workers at once |
+| 3.3 | Kill a worker mid-task | doing | No loss, no duplicate, on RabbitMQ and Redis | this branch | `tests/postgres/test_worker.py`: 5 sources, worker killed during a download; each indexed once, each announced once. Run here with an in-memory Redis stand-in. CI runs it on RabbitMQ 4.1 and Redis 7; that has not happened yet |
+| 3.4 | Signed outgoing webhooks | done | Signature verifies; same id on retry; attempts visible | this branch | `test_jobs.py`. Creating a webhook through the API used to answer 500 |
+| 3.5 | Syncs: one per source, two per organization, reason shown | done | A second request does not queue again | this branch | `test_jobs.py`. API change: 409 while a sync is running |
+| 3.6 | Dashboard starts the sync | done | A source added in the dashboard is indexed | this branch | `sources.test.ts`. Before, it stayed "Pending" and offered no button. Not tried in a browser |
+| 3.7 | Razorpay: signature, repeats, order, add-ons | done | The SDK accepts the same signature; an unknown result makes one add-on | this branch | `test_billing.py`, `test_usage_billing.py`. No call to Razorpay was made |
+| 3.8 | `Idempotency-Key` | done | Five copies at once make one row | this branch | `test_jobs.py`, `tests/postgres/test_jobs.py`. The SDKs and the dashboard do not send it yet |
+| 3.9 | RabbitMQ in the compose files, alerts | doing | Files validate; stack runs | this branch | Parsed as YAML only; CI validates them. Never started |
+
+Export of data and deletion by `customer_id` moved to phase 7. `domain/event_bus.py`
+is still unused; removing it needs the owner's yes.
+
 ## Phase 4: demo
 
 Started before phase 3, which the plan allows.
@@ -92,21 +110,21 @@ Started before phase 3, which the plan allows.
 
 ## Phase 5: AI resilience
 
-Started before phase 3. Capping ingestion per organization stays in phase 3.
+Merged as `337190d`, before phase 3.
 
 | Id | Checkpoint | State | Acceptance | Commit | Evidence |
 |---|---|---|---|---|---|
-| 5.1 | Breaker, one attempt per model, total deadline | done | A dead model is skipped and comes back; all models together keep the deadline | this branch | `test_ai_outages.py`, over real HTTP. The client library had retried twice, so one dead model took three timeouts, and embeddings had none |
-| 5.2 | Outages are errors, not answers | done | 503 with `Retry-After`; nothing cached or stored | this branch | `test_ai_outages.py`, `test_core_path.py`. API change: callers used to get status 200 with an apology |
-| 5.3 | Embeddings, vector store or Redis down | done | Word matching; no answer without documents; chat without memory | this branch | `test_ai_outages.py`, `tests/postgres/test_flows.py` |
-| 5.4 | Places per process and organization | done | Other requests stay fast; refusal before the message is counted | this branch | `test_ai_outages.py` and the drill. The share per organization is per process, not global |
-| 5.5 | Budget per organization, cache for question vectors | done | One tenant cannot spend another's share | this branch | `test_ai_budget.py`, `test_ai_outages.py`. Off unless set |
-| 5.6 | Provider outage drill | done | Report with conditions | this branch | [Results](../operations/monitoring-observability.md#results-provider-outage-2026-12-26) |
-| 5.7 | Evaluation set and gate in CI | done | CI fails when search gets worse or a filter stops correct answers | this branch | `test_evaluation.py`: right document first for 24 of 30, found for all, with word-count vectors. The gate exposed filters that refused any answer with the word "prompt" and rewrote "Google Pay"; both fixed |
+| 5.1 | Breaker, one attempt per model, total deadline | done | A dead model is skipped and comes back; all models together keep the deadline | `337190d` | `test_ai_outages.py`, over real HTTP. The client library had retried twice, so one dead model took three timeouts, and embeddings had none |
+| 5.2 | Outages are errors, not answers | done | 503 with `Retry-After`; nothing cached or stored | `337190d` | `test_ai_outages.py`, `test_core_path.py`. API change: callers used to get status 200 with an apology |
+| 5.3 | Embeddings, vector store or Redis down | done | Word matching; no answer without documents; chat without memory | `337190d` | `test_ai_outages.py`, `tests/postgres/test_flows.py` |
+| 5.4 | Places per process and organization | done | Other requests stay fast; refusal before the message is counted | `337190d` | `test_ai_outages.py` and the drill. The share per organization is per process, not global |
+| 5.5 | Budget per organization, cache for question vectors | done | One tenant cannot spend another's share | `337190d` | `test_ai_budget.py`, `test_ai_outages.py`. Off unless set |
+| 5.6 | Provider outage drill | done | Report with conditions | `337190d` | [Results](../operations/monitoring-observability.md#results-provider-outage-2026-12-26) |
+| 5.7 | Evaluation set and gate in CI | done | CI fails when search gets worse or a filter stops correct answers | `337190d` | `test_evaluation.py`: right document first for 24 of 30, found for all, with word-count vectors. The gate exposed filters that refused any answer with the word "prompt" and rewrote "Google Pay"; both fixed |
 | 5.8 | Answers from real models | blocked | `scripts/evaluate.py --answers` | | Needs a provider key |
 | 5.9 | Follow-up questions rewritten before the search | todo | Better on the evaluation set ([0009](../decisions/0009-agent-orchestration.md)) | | Needs 5.8 to judge |
 
-Phases 3, 6 and 7 are described in [README.md](README.md#phases); their checkpoints
+Phases 6 and 7 are described in [README.md](README.md#phases); their checkpoints
 are added here when the phase starts.
 
 ## Waiting for the owner
@@ -117,6 +135,7 @@ are added here when the phase starts.
 | Domain | Any; dashboard and API must share it | 6 |
 | Model provider key and daily cap | Gemini free tier first | 4 |
 | How long to keep messages and events per plan | For example 30 days on free, 12 months on paid; deleting is permanent | 2 |
+| When to bill overage | On the first day over the allowance (today; the rest of the month is not billed), or once after the month ends | 3 |
 | Error tracker | Sentry free plan, or self-hosted GlitchTip | 7 |
 | What a `member` may do | Today: everything an organization admin can | 2 |
 | Disable the published demo account on any deployment that was seeded | Migration 0014 does it when this release is deployed; until then only the owner can | now |

@@ -1,23 +1,13 @@
 import logging
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 
-from celery import Celery
+from sqlalchemy.orm import Session
 
-from app.core.config import get_settings
-from app.core.metrics import register_celery_metrics
+from app.celery_app import celery_app
+from app.core import jobs
+from app.models import BackgroundJob
 
 logger = logging.getLogger(__name__)
-settings = get_settings()
-register_celery_metrics()
-
-celery_app = Celery(
-    "scout-analytics",
-    broker=settings.celery_broker_url,
-    backend=settings.celery_result_backend,
-    broker_connection_retry_on_startup=False,
-)
-celery_app.conf.broker_connection_timeout = 2
-celery_app.conf.result_backend_timeout = 2
 
 
 @celery_app.task
@@ -44,7 +34,7 @@ def aggregate_daily_analytics(target_date_str: str | None = None):
 
         for (org_id,) in orgs:
             day_start = datetime.combine(target_date, datetime.min.time()).replace(tzinfo=timezone.utc)
-            day_end = datetime.combine(target_date, datetime.max.time()).replace(tzinfo=timezone.utc)
+            day_end = day_start + timedelta(days=1)
 
             chatbot_rows = (
                 db.query(
@@ -140,9 +130,11 @@ def aggregate_daily_analytics(target_date_str: str | None = None):
             "date": target_date.isoformat(),
             "organizations": len(orgs),
         }
-    except Exception as e:
-        logger.exception("Analytics aggregation failed")
-        db.rollback()
-        return {"status": "failed", "error": str(e)}
     finally:
         db.close()
+
+
+@jobs.job("analytics.daily", "analytics", daily_at=time(0, 30))
+def _analytics_job(_db: Session, job: BackgroundJob) -> None:
+    day = date.fromisoformat(job.payload["day"])
+    aggregate_daily_analytics((day - timedelta(days=1)).isoformat())

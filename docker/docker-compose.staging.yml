@@ -18,7 +18,7 @@
 #   secret/scout-io/staging/qdrant_api_key
 #   secret/scout-io/staging/jwt_secret
 #   secret/scout-io/staging/celery_broker_url
-#   secret/scout-io/staging/celery_result_backend
+#   secret/scout-io/staging/celery_result_backend    (optional)
 #   secret/scout-io/staging/razorpay_key_id       (staging/test keys)
 #   secret/scout-io/staging/razorpay_key_secret
 #   secret/scout-io/staging/razorpay_webhook_secret
@@ -92,8 +92,7 @@ services:
       - MIGRATION_DATABASE_URL=postgresql://${STAGING_POSTGRES_USER:-scout}:${STAGING_POSTGRES_PASSWORD:-staging-changeme}@postgres:5432/${STAGING_POSTGRES_DB:-scout_staging}
       - REDIS_URL=redis://redis:6379/0
       - QDRANT_URL=http://qdrant:6333
-      - CELERY_BROKER_URL=redis://redis:6379/1
-      - CELERY_RESULT_BACKEND=redis://redis:6379/1
+      - CELERY_BROKER_URL=amqp://${RABBITMQ_USER:-scout}:${RABBITMQ_PASSWORD:-staging-changeme}@rabbitmq:5672//
       - JWT_SECRET=${STAGING_JWT_SECRET:-staging-jwt-secret-min-32-chars-long!!}
       - BILLING_ENABLED=true
       - CORS_ORIGINS=${STAGING_CORS_ORIGINS:-["https://staging.scout.io"]}
@@ -148,7 +147,7 @@ services:
       context: ..
       dockerfile: backend/Dockerfile
     image: ghcr.io/${IMAGE_NAMESPACE:-scout-io}/backend:${IMAGE_TAG:-latest}
-    command: celery -A app.tasks.embedding_tasks.celery_app worker --loglevel=info
+    command: celery -A app.celery_app worker -Q ingestion --loglevel=info
     environment:
       - UPLOAD_DIR=/data/uploads
       - DEPLOYMENT_ENV=staging
@@ -157,8 +156,7 @@ services:
       - DATABASE_URL=postgresql://scout_app:${STAGING_APP_DB_PASSWORD:-staging-app-changeme}@postgres:5432/${STAGING_POSTGRES_DB:-scout_staging}
       - REDIS_URL=redis://redis:6379/0
       - QDRANT_URL=http://qdrant:6333
-      - CELERY_BROKER_URL=redis://redis:6379/1
-      - CELERY_RESULT_BACKEND=redis://redis:6379/1
+      - CELERY_BROKER_URL=amqp://${RABBITMQ_USER:-scout}:${RABBITMQ_PASSWORD:-staging-changeme}@rabbitmq:5672//
     volumes:
       - staging_uploads:/data/uploads
     depends_on:
@@ -166,34 +164,7 @@ services:
         condition: service_healthy
       postgres:
         condition: service_healthy
-      vault:
-        condition: service_healthy
-    restart: always
-    deploy:
-      resources:
-        limits:
-          cpus: '1'
-          memory: 2G
-
-  celery_billing_worker:
-    build:
-      context: ..
-      dockerfile: backend/Dockerfile
-    image: ghcr.io/${IMAGE_NAMESPACE:-scout-io}/backend:${IMAGE_TAG:-latest}
-    command: celery -A app.tasks.billing_tasks.celery_app worker --loglevel=info
-    environment:
-      - DEPLOYMENT_ENV=staging
-      - VAULT_ADDR=http://vault:8200
-      - VAULT_TOKEN=${STAGING_VAULT_TOKEN:-staging-root-token}
-      - DATABASE_URL=postgresql://scout_app:${STAGING_APP_DB_PASSWORD:-staging-app-changeme}@postgres:5432/${STAGING_POSTGRES_DB:-scout_staging}
-      - REDIS_URL=redis://redis:6379/0
-      - QDRANT_URL=http://qdrant:6333
-      - CELERY_BROKER_URL=redis://redis:6379/1
-      - CELERY_RESULT_BACKEND=redis://redis:6379/1
-    depends_on:
-      redis:
-        condition: service_healthy
-      postgres:
+      rabbitmq:
         condition: service_healthy
       vault:
         condition: service_healthy
@@ -204,12 +175,13 @@ services:
           cpus: '1'
           memory: 2G
 
-  celery_beat:
+  # Short jobs apart from ingestion, so that a long sync does not hold them up.
+  celery_jobs_worker:
     build:
       context: ..
       dockerfile: backend/Dockerfile
     image: ghcr.io/${IMAGE_NAMESPACE:-scout-io}/backend:${IMAGE_TAG:-latest}
-    command: celery -A app.tasks.analytics_tasks.celery_app beat --loglevel=info
+    command: celery -A app.celery_app worker -Q celery,webhooks,billing,analytics --loglevel=info
     environment:
       - DEPLOYMENT_ENV=staging
       - VAULT_ADDR=http://vault:8200
@@ -217,45 +189,46 @@ services:
       - DATABASE_URL=postgresql://scout_app:${STAGING_APP_DB_PASSWORD:-staging-app-changeme}@postgres:5432/${STAGING_POSTGRES_DB:-scout_staging}
       - REDIS_URL=redis://redis:6379/0
       - QDRANT_URL=http://qdrant:6333
-      - CELERY_BROKER_URL=redis://redis:6379/1
-      - CELERY_RESULT_BACKEND=redis://redis:6379/1
+      - CELERY_BROKER_URL=amqp://${RABBITMQ_USER:-scout}:${RABBITMQ_PASSWORD:-staging-changeme}@rabbitmq:5672//
     depends_on:
       redis:
         condition: service_healthy
       postgres:
         condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
       vault:
         condition: service_healthy
     restart: always
+    deploy:
+      resources:
+        limits:
+          cpus: '1'
+          memory: 2G
 
-  celery_billing_beat:
-    build:
-      context: ..
-      dockerfile: backend/Dockerfile
-    image: ghcr.io/${IMAGE_NAMESPACE:-scout-io}/backend:${IMAGE_TAG:-latest}
-    command: celery -A app.tasks.billing_tasks.celery_app beat --loglevel=info
+  # Carries job ids only; the jobs themselves are in PostgreSQL. To stay on Redis,
+  # set CELERY_BROKER_URL to it and remove this service.
+  rabbitmq:
+    image: rabbitmq:4.1-management-alpine
+    hostname: rabbitmq  # its data folder is named after the host
     environment:
-      - DEPLOYMENT_ENV=staging
-      - VAULT_ADDR=http://vault:8200
-      - VAULT_TOKEN=${STAGING_VAULT_TOKEN:-staging-root-token}
-      - DATABASE_URL=postgresql://scout_app:${STAGING_APP_DB_PASSWORD:-staging-app-changeme}@postgres:5432/${STAGING_POSTGRES_DB:-scout_staging}
-      - REDIS_URL=redis://redis:6379/0
-      - QDRANT_URL=http://qdrant:6333
-      - CELERY_BROKER_URL=redis://redis:6379/1
-      - CELERY_RESULT_BACKEND=redis://redis:6379/1
-    depends_on:
-      redis:
-        condition: service_healthy
-      postgres:
-        condition: service_healthy
-      vault:
-        condition: service_healthy
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-scout}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-staging-changeme}
+    volumes:
+      - staging_rabbitmq_data:/var/lib/rabbitmq
     restart: always
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
 
 volumes:
   staging_uploads:
   staging_postgres_data:
   staging_redis_data:
+  staging_rabbitmq_data:
   staging_qdrant_data:
   staging_vault_data:
   staging_vault_logs:

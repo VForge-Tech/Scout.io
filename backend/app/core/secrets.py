@@ -279,8 +279,8 @@ class SecretManager:
         return self.get_secret_or_raise("celery_broker_url")
 
     def get_celery_result_backend(self) -> str:
-        """Get Celery result backend from Vault or environment."""
-        return self.get_secret_or_raise("celery_result_backend")
+        """Get Celery result backend from Vault or environment. Optional."""
+        return self.get_secret("celery_result_backend") or ""
 
     def get_webhook_secret(self) -> Optional[str]:
         """Get webhook signing secret from Vault or environment."""

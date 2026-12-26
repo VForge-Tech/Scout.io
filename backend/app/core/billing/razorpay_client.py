@@ -5,7 +5,6 @@ Vault wrapper in app/core/secrets.py). The codebase never hardcodes keys; only
 test-mode keys should ever be configured for now.
 """
 
-import base64
 import hashlib
 import hmac
 import logging
@@ -40,8 +39,9 @@ def verify_webhook_signature(
     """Verify the X-Razorpay-Signature header (HMAC-SHA256 of the raw body).
 
     Razorpay signs the raw request body with the webhook secret using HMAC-SHA256
-    and base64-encodes the digest into the X-Razorpay-Signature header. We never
-    trust unsigned payloads.
+    and puts the hex digest into the X-Razorpay-Signature header (the SDK's
+    ``verify_webhook_signature`` compares the same). We never trust unsigned
+    payloads.
     """
     if not signature:
         return False
@@ -51,9 +51,8 @@ def verify_webhook_signature(
         return False
     expected = hmac.new(
         secret.encode("utf-8"), payload, hashlib.sha256
-    ).digest()
-    provided = base64.b64decode(signature, validate=False)
-    return hmac.compare_digest(expected, provided)
+    ).hexdigest()
+    return hmac.compare_digest(expected.encode(), signature.encode())
 
 
 def create_customer(org_id: str, org_name: str, email: str | None = None) -> dict:
@@ -202,3 +201,27 @@ def create_addon(
     except Exception as e:
         logger.exception("Razorpay subscription.createAddon failed")
         raise RazorpayError(f"Failed to create Razorpay add-on: {e}") from e
+
+
+def find_addon(subscription_id: str, name: str) -> str | None:
+    """The id of an add-on with this name on the subscription, or None.
+
+    The list cannot be filtered by subscription, so this reads all of it.
+    """
+    client = get_client()
+    page = 100
+    try:
+        for skip in range(0, 50 * page, page):
+            items = client.addon.all({"count": page, "skip": skip}).get("items") or []
+            for addon in items:
+                if (
+                    addon.get("subscription_id") == subscription_id
+                    and (addon.get("item") or {}).get("name") == name
+                ):
+                    return addon["id"]
+            if len(items) < page:
+                return None
+    except Exception as e:
+        logger.exception("Razorpay addon.all failed")
+        raise RazorpayError(f"Failed to list Razorpay add-ons: {e}") from e
+    raise RazorpayError("Too many add-ons to tell whether this one exists")

@@ -26,6 +26,7 @@ class KnowledgeSourceRead(BaseModel):
     config: dict
     connector_type: str | None = None
     sync_status: str
+    sync_error: str | None = None
     last_sync_at: datetime | None
     created_at: datetime
 

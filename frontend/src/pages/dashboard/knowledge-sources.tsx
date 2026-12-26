@@ -1,6 +1,7 @@
 import { sourceName } from '../../lib/sourceName';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../../lib/api';
+import { addSource } from '../../lib/sources';
 import DashboardLayout from '../../components/DashboardLayout';
 import FeedbackWidget from '../../components/FeedbackWidget';
 
@@ -18,6 +19,7 @@ interface KnowledgeSource {
   config: Record<string, unknown>;
   connector_type?: string | null;
   sync_status: string;
+  sync_error?: string | null;
   last_sync_at: string | null;
   created_at: string;
 }
@@ -207,7 +209,7 @@ export default function KnowledgeSourcesPage() {
         };
       }
 
-      await api.post(`/chatbots/${selectedChatbot}/knowledge-sources`, {
+      const warning = await addSource(selectedChatbot, {
         source_type: sourceTypeValue,
         uri: uriValue,
         connector_type: connectorType,
@@ -221,7 +223,8 @@ export default function KnowledgeSourcesPage() {
       setApiHeaders('');
       setApiBody('');
       setGitBranch('main');
-      fetchAll();
+      await fetchAll();
+      if (warning) setError(warning);
     } catch (e: any) {
       setAddError(e.message);
     } finally {
@@ -310,16 +313,21 @@ export default function KnowledgeSourcesPage() {
                           <span className="ml-2 px-2 py-0.5 rounded bg-purple-100 text-purple-800 text-xs">{row.connector_type}</span>
                         )}
                       </td>
-                      <td className="px-6 py-4">{statusBadge(row.sync_status)}</td>
+                      <td className="px-6 py-4">
+                        {statusBadge(row.sync_status)}
+                        {row.sync_status === 'failed' && row.sync_error && (
+                          <p className="mt-1 max-w-xs text-xs text-red-700">{row.sync_error}</p>
+                        )}
+                      </td>
                       <td className="px-6 py-4 text-sm text-gray-500">{formatTime(row.last_sync_at)}</td>
                       <td className="px-6 py-4 text-sm text-right whitespace-nowrap">
-                        {row.sync_status === 'failed' && (
+                        {row.sync_status !== 'processing' && (
                           <button
                             onClick={() => handleRetry(row)}
                             disabled={retrying[row.id]}
                             className="text-blue-600 hover:text-blue-900 mr-3 disabled:opacity-50"
                           >
-                            {retrying[row.id] ? 'Retrying...' : 'Retry'}
+                            {retrying[row.id] ? 'Starting...' : row.sync_status === 'failed' ? 'Retry' : 'Sync now'}
                           </button>
                         )}
                         <button

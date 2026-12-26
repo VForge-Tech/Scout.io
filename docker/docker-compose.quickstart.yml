@@ -90,7 +90,7 @@ services:
       context: ..
       dockerfile: backend/Dockerfile
     profiles: ["quick-start"]
-    command: celery -A app.tasks.embedding_tasks.celery_app worker --loglevel=info
+    command: celery -A app.celery_app worker --loglevel=info
     environment:
       UPLOAD_DIR: /data/uploads
       DEPLOYMENT_ENV: development

@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_db_with_org
+from app.api.idempotency import Once
 from app.api.pagination import Page
 from app.models import Chatbot, Policy, User
 from app.schemas.policy import PolicyCreate, PolicyRead, PolicyUpdate
@@ -73,6 +74,7 @@ def create_policy(
     payload: PolicyCreate,
     db: Session = Depends(get_db_with_org),
     user: User = Depends(get_current_user),
+    once: Once = Depends(),
 ):
     _get_chatbot(db, chatbot_id, user)
     policy = Policy(
@@ -83,9 +85,12 @@ def create_policy(
         rules=payload.rules,
     )
     db.add(policy)
-    db.commit()
+    db.flush()
     db.refresh(policy)
-    return policy
+    created = PolicyRead.model_validate(policy)
+    once.save(created, status.HTTP_201_CREATED)
+    db.commit()
+    return created
 
 
 @router.get(
@@ -168,6 +173,7 @@ def create_org_policy(
     payload: PolicyCreate,
     db: Session = Depends(get_db_with_org),
     user: User = Depends(get_current_user),
+    once: Once = Depends(),
 ):
     policy = Policy(
         organization_id=user.organization_id,
@@ -176,6 +182,9 @@ def create_org_policy(
         rules=payload.rules,
     )
     db.add(policy)
-    db.commit()
+    db.flush()
     db.refresh(policy)
-    return policy
+    created = PolicyRead.model_validate(policy)
+    once.save(created, status.HTTP_201_CREATED)
+    db.commit()
+    return created

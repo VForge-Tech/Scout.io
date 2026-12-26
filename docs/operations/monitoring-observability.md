@@ -67,8 +67,9 @@ Prometheus rules live in `docker/prometheus/alerts.yml`:
 | --------------------------- | -------------------------------------------------------------------------- | -------- | ---- |
 | `APIErrorRateHigh`          | per-endpoint 5xx share > 5%                                                | critical | 5m   |
 | `DependencyDown`            | `scout_dependency_health == 0` (postgres / redis / qdrant)                 | critical | 2m   |
-| `CeleryQueueGrowing`        | `increase(scout_celery_queue_depth[10m]) > 0` and depth > 10               | warning  | 5m   |
-| `CeleryTaskFailureRateHigh` | > 20% of celery tasks failing over 15m                                     | warning  | 10m  |
+| `CeleryQueueGrowing`        | depth of a broker queue rising over 10m and > 10                           | warning  | 5m   |
+| `JobsGivenUp`               | `scout_jobs{status="dead"}` rose in 30m                                    | warning  | now  |
+| `JobsNotPickedUp`           | `scout_jobs_overdue > 0`: no worker, or no broker                          | critical | 5m   |
 | `LLMFallbackRateHigh`       | fallback triggers > 10% of requests                                        | warning  | 10m  |
 
 ### Slack
@@ -108,8 +109,10 @@ Provisioned (read-only, refreshed every 30s) from `docker/grafana/`:
 
 - **Scout Requests** (`scout-requests`) — RPS per endpoint, status-class mix,
   p50/p95 latency, 5xx error rate.
-- **Scout Celery** (`scout-celery`) — queue depth, 10m growth, task
-  success/failure rates.
+- **Scout Celery** (`scout-celery`) — queue depth, 10m growth, jobs by
+  status, jobs not picked up. The API reads these from the database and the broker;
+  nothing scrapes the workers. `GET /api/v1/admin/jobs` lists given-up jobs with their
+  errors and `POST /api/v1/admin/jobs/{id}/retry` runs one again.
 - **Scout Dependency Health** (`scout-dependencies`) — postgres/redis/qdrant
   UP/DOWN (same checks as `/health/ready`).
 - **Scout LLM Providers** (`scout-llm`) — fallback trigger rate, 24h total,
@@ -152,7 +155,7 @@ Load suite: `load-tests/` (seed.py, widget_chat_locustfile.py, ingestion_locustf
 - Widget messages: POST `/api/v1/widget/messages`; per-org rate limit
   `RATE_LIMIT_PER_ORG=1000/minute` active.
 - Ingestion: POST knowledge-sources → POST sync → Celery worker
-  (`app.tasks.embedding_tasks.celery_app`, concurrency 2) → chunk → embed →
+  (`app.celery_app`, concurrency 2) → chunk → embed →
   Qdrant upsert.
 
 ## Methodology

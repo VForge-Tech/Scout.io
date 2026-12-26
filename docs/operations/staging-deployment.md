@@ -31,8 +31,11 @@ so it never touches production data or secrets:
 | `backend` | `DEPLOYMENT_ENV=staging`, GHCR image by default, Vault + env fallbacks |
 | `frontend` | GHCR image, built with staging API/WS URLs |
 | `nginx` | `nginx.staging.conf`, staging subdomain, TLS certs from `./nginx/ssl` |
-| `celery_worker` / `celery_billing_worker` | Async task workers (GHCR backend image) |
-| `celery_beat` / `celery_billing_beat` | Beat schedulers (GHCR backend image) |
+| `rabbitmq` | Job broker, `staging_rabbitmq_data` volume; set `RABBITMQ_PASSWORD` |
+| `celery_worker` / `celery_jobs_worker` | Ingestion, and all other jobs (GHCR backend image) |
+
+Before phase 3 there were `celery_billing_worker`, `celery_beat` and
+`celery_billing_beat`; `docker compose up -d --remove-orphans` stops them.
 
 The compose file supports `build:` (source) and `image:` (GHCR). `docker compose up -d`
 builds from source by default; `docker compose pull && docker compose up -d` uses the

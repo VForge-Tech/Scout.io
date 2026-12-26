@@ -27,6 +27,7 @@ class KnowledgeSource(Base):
     uri = Column(String, nullable=False)
     config = Column(JsonType, default=dict, server_default="{}")
     sync_status = Column(String(50), default="pending")
+    sync_error = Column(String(500), nullable=True)  # shown to the organization
     last_sync_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 

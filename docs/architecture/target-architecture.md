@@ -23,7 +23,7 @@ flowchart LR
   API --> RR[Reranker]
   API --> LLM[Model providers]
   PG -- outbox --> RL[Relay]
-  RL --> MQ[[RabbitMQ<br/>quorum queues, DLX]]
+  RL --> MQ[[RabbitMQ<br/>quorum queues, job ids only]]
   MQ --> WI[Ingestion and<br/>embedding workers]
   MQ --> WG[Webhook, billing,<br/>analytics workers]
   WI --> V

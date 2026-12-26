@@ -1,14 +1,15 @@
-import base64
 import hashlib
 import hmac
 import json
 import uuid
 
 import pytest
+import razorpay
 from fastapi.testclient import TestClient
 
+from app.core.billing import razorpay_client
 from app.core.security import hash_password
-from app.models import ChatSession, Chatbot, KnowledgeSource, Message, Organization, User
+from app.models import AuditLog, ChatSession, Chatbot, KnowledgeSource, Message, Organization, User
 
 WEBHOOK_SECRET = "test-webhook-secret"
 
@@ -43,8 +44,7 @@ def _auth_headers(client, email="billing@test.com"):
 
 
 def _razorpay_sign(payload: bytes, secret: str = WEBHOOK_SECRET) -> str:
-    digest = hmac.new(secret.encode(), payload, hashlib.sha256).digest()
-    return base64.b64encode(digest).decode()
+    return hmac.new(secret.encode(), payload, hashlib.sha256).hexdigest()
 
 
 def _sub_event(event_type: str, sub_id: str, org_id, plan="growth") -> dict:
@@ -159,13 +159,12 @@ def test_webhook_rejects_bad_signature(client: TestClient, db, monkeypatch):
     _make_org_user(db)
     payload = json.dumps(_sub_event("subscription.activated", "sub_1", uuid.uuid4())).encode()
 
-    bad_digest = hmac.new(b"wrong", payload, hashlib.sha256).digest()
     resp = client.post(
         "/api/v1/webhooks/razorpay",
         content=payload,
         headers={
             "Content-Type": "application/json",
-            "X-Razorpay-Signature": base64.b64encode(bad_digest).decode(),
+            "X-Razorpay-Signature": _razorpay_sign(payload, "wrong"),
         },
     )
     assert resp.status_code == 400
@@ -207,6 +206,48 @@ def test_webhook_updates_org(
     if event_type == "subscription.activated":
         assert org.plan == "growth"
     assert org.plan_status == expected_status
+
+
+def _send(client, event: dict, event_id: str | None = None):
+    payload = json.dumps(event).encode()
+    headers = {"X-Razorpay-Signature": _razorpay_sign(payload)}
+    if event_id:
+        headers["X-Razorpay-Event-Id"] = event_id
+    response = client.post("/api/v1/webhooks/razorpay", content=payload, headers=headers)
+    return response.json()["status"]
+
+
+@pytest.mark.parametrize("event_id", ["evt_1", None])
+def test_a_repeated_event_counts_once(client: TestClient, db, event_id):
+    org, _ = _make_org_user(db)
+    event = _sub_event("subscription.activated", "sub_x", org.id)
+    assert _send(client, event, event_id) == "ok"
+    org.plan_status = "changed since"
+    db.commit()
+    assert _send(client, event, event_id) == "duplicate"
+    db.refresh(org)
+    assert org.plan_status == "changed since"
+    assert db.query(AuditLog).filter(AuditLog.action == "billing.plan_activated").count() == 1
+
+
+def test_an_event_that_arrives_late_does_not_undo_a_newer_one(client: TestClient, db):
+    org, _ = _make_org_user(db)
+    cancelled = _sub_event("subscription.cancelled", "sub_x", org.id) | {"created_at": 2000}
+    charged = _sub_event("subscription.charged", "sub_x", org.id) | {"created_at": 1000}
+    assert _send(client, cancelled, "evt_2") == "ok"
+    assert _send(client, charged, "evt_1") == "outdated"
+    db.refresh(org)
+    assert org.plan_status == "cancelled"
+    assert _send(client, charged | {"created_at": 3000}, "evt_3") == "ok"
+
+
+def test_the_signature_is_the_one_the_sdk_checks(client: TestClient):
+    """Razorpay documents its SDK's check, so sign something and let both judge."""
+    body = '{"event": "x"}'
+    signature = _razorpay_sign(body.encode())
+    razorpay.Utility().verify_webhook_signature(body, signature, WEBHOOK_SECRET)
+    assert razorpay_client.verify_webhook_signature(body.encode(), signature)
+    assert not razorpay_client.verify_webhook_signature(body.encode(), "\u00e9")
 
 
 def test_webhook_unknown_event_ignored(client: TestClient, db):

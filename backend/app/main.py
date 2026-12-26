@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
+from app.api.idempotency import Replay, replay_response
 from app.api.pagination import NEXT_CURSOR
 from app.api.router import api_router
 from app.core.ai.errors import AIError
@@ -89,6 +90,9 @@ app.add_middleware(
 
 # Routers
 app.include_router(api_router)
+
+
+app.add_exception_handler(Replay, replay_response)
 
 
 @app.exception_handler(AIError)
