@@ -112,6 +112,13 @@ services:
     volumes:
       - uploads:/data/uploads
     command: celery -A app.celery_app worker -Q ingestion --loglevel=info
+    healthcheck:
+      # The worker touches the file with every heartbeat to the broker.
+      test: ["CMD-SHELL", "find /tmp/scout-worker-alive -mmin -1 | grep -q ."]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
     env_file:
       - ../backend/.env
     labels:
@@ -149,6 +156,13 @@ services:
     volumes:
       - uploads:/data/uploads
     command: celery -A app.celery_app worker -Q celery,webhooks,billing,analytics --loglevel=info
+    healthcheck:
+      # The worker touches the file with every heartbeat to the broker.
+      test: ["CMD-SHELL", "find /tmp/scout-worker-alive -mmin -1 | grep -q ."]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
     env_file:
       - ../backend/.env
     labels:

@@ -4,7 +4,9 @@
 needed: the relay adds the daily jobs. See docs/decisions/0002-message-broker.md.
 """
 
+import tempfile
 import threading
+from pathlib import Path
 
 from celery import Celery, signals
 from kombu import Exchange, Queue
@@ -81,6 +83,16 @@ def _json_logs(**_):
 @signals.celeryd_init.connect
 def _error_reports(**_):
     setup_error_reports()
+
+
+# For the health check in the Compose files: old when the worker lost the broker, hangs
+# or never started.
+ALIVE = Path(tempfile.gettempdir()) / "scout-worker-alive"
+
+
+@signals.heartbeat_sent.connect
+def _still_alive(**_):
+    ALIVE.touch()
 
 
 @signals.worker_ready.connect

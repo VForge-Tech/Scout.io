@@ -158,6 +158,13 @@ services:
       dockerfile: backend/Dockerfile
     image: ghcr.io/${IMAGE_NAMESPACE:-vforge-tech/scout.io}/backend:${IMAGE_TAG:-latest}
     command: celery -A app.celery_app worker -Q ingestion --loglevel=info
+    healthcheck:
+      # The worker touches the file with every heartbeat to the broker.
+      test: ["CMD-SHELL", "find /tmp/scout-worker-alive -mmin -1 | grep -q ."]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
     environment:
       - UPLOAD_DIR=/data/uploads
       - DEPLOYMENT_ENV=staging
@@ -170,6 +177,7 @@ services:
       - REDIS_URL=redis://redis:6379/0
       - QDRANT_URL=http://qdrant:6333
       - CELERY_BROKER_URL=amqp://${RABBITMQ_USER:-scout}:${RABBITMQ_PASSWORD:-staging-changeme}@rabbitmq:5672//
+      - JWT_SECRET=${STAGING_JWT_SECRET:-staging-jwt-secret-min-32-chars-long!!}
     volumes:
       - staging_uploads:/data/uploads
     depends_on:
@@ -193,6 +201,13 @@ services:
       dockerfile: backend/Dockerfile
     image: ghcr.io/${IMAGE_NAMESPACE:-vforge-tech/scout.io}/backend:${IMAGE_TAG:-latest}
     command: celery -A app.celery_app worker -Q celery,webhooks,billing,analytics --loglevel=info
+    healthcheck:
+      # The worker touches the file with every heartbeat to the broker.
+      test: ["CMD-SHELL", "find /tmp/scout-worker-alive -mmin -1 | grep -q ."]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
     environment:
       - DEPLOYMENT_ENV=staging
       - SENTRY_DSN=${SENTRY_DSN:-}
@@ -204,6 +219,7 @@ services:
       - REDIS_URL=redis://redis:6379/0
       - QDRANT_URL=http://qdrant:6333
       - CELERY_BROKER_URL=amqp://${RABBITMQ_USER:-scout}:${RABBITMQ_PASSWORD:-staging-changeme}@rabbitmq:5672//
+      - JWT_SECRET=${STAGING_JWT_SECRET:-staging-jwt-secret-min-32-chars-long!!}
     depends_on:
       redis:
         condition: service_healthy
