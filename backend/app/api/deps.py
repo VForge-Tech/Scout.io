@@ -1,15 +1,17 @@
 from collections.abc import Generator
 from uuid import UUID
 
-from fastapi import Depends, HTTPException, status
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from fastapi import Depends, HTTPException, Request, status
+from fastapi.security import APIKeyHeader, HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
 from app.core.security import decode_token
+from app.core.security.api_key_auth import API_KEY_PREFIX, authenticate_api_key
 from app.db.session import bind_organization, bind_platform, get_db, get_db_for_admin
 from app.models import Organization, User
 
 security_scheme = HTTPBearer(auto_error=False)
+api_key_scheme = APIKeyHeader(name="X-API-Key", auto_error=False)
 
 
 def _unauthorized(detail: str) -> HTTPException:
@@ -39,14 +41,35 @@ def _user_from_token(token: str, db: Session) -> User | None:
 
 
 def get_current_user(
+    request: Request,
     credentials: HTTPAuthorizationCredentials | None = Depends(security_scheme),
+    api_key: str | None = Depends(api_key_scheme),
     db: Session = Depends(get_db),
 ) -> User:
-    if credentials is None:
+    """The caller, from a bearer token or an API key.
+
+    A key may also come as the bearer token, which is how the Python SDK sends it.
+    """
+    bearer = credentials.credentials if credentials else None
+    if bearer and bearer.startswith(API_KEY_PREFIX):
+        bearer, api_key = None, bearer
+    if bearer is None and api_key is None:
         raise _unauthorized("Not authenticated")
-    user = _user_from_token(credentials.credentials, db)
+    request.state.used_api_key = bearer is None
+    user = _user_from_token(bearer, db) if bearer else authenticate_api_key(api_key, db)
     if user is None:
-        raise _unauthorized("Invalid or expired token")
+        raise _unauthorized("Invalid or expired credentials")
+    return user
+
+
+def require_sign_in(request: Request, user: User = Depends(get_current_user)) -> User:
+    """A person who signed in. Refuses API keys, so a leaked key cannot make
+    more keys, change the second factor or reach billing and platform admin."""
+    if request.state.used_api_key:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="API keys cannot be used here; sign in instead",
+        )
     return user
 
 
@@ -89,7 +112,7 @@ def require_admin(current_user: User = Depends(get_current_user)) -> User:
     return current_user
 
 
-def require_platform_admin(current_user: User = Depends(get_current_user)) -> User:
+def require_platform_admin(current_user: User = Depends(require_sign_in)) -> User:
     """Require platform admin role for cross-organization operations.
 
     MFA is mandatory for platform admin accounts; refuse access until enabled.

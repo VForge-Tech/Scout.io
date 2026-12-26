@@ -1,51 +1,39 @@
-import secrets
 import time
 from uuid import UUID
 from typing import Optional
+from urllib.parse import unquote
 
-import bcrypt
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user, get_db_with_org
+from app.api.deps import get_current_user, get_db_with_org, require_sign_in
 from app.core.config import get_settings
-from app.core.security import create_access_token
+from app.core.security.api_key_auth import PREFIX_LENGTH, generate_api_key, hash_api_key
 from app.models import ApiKey, Chatbot, Organization, User
 from app.schemas.api_key import ApiKeyCreate, ApiKeyCreated, ApiKeyRead
 
 router = APIRouter(prefix="/developer", tags=["developer"])
 
-API_KEY_PREFIX = "sco_"
-
-
-def _generate_api_key() -> tuple[str, str, str]:
-    raw = secrets.token_hex(32)
-    full_key = f"{API_KEY_PREFIX}{raw}"
-    prefix = full_key[:8]
-    hashed = bcrypt.hashpw(full_key.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
-    return full_key, prefix, hashed
-
-
 @router.post("/api-keys", response_model=ApiKeyCreated, status_code=status.HTTP_201_CREATED)
 def create_api_key(
     payload: ApiKeyCreate,
     db: Session = Depends(get_db_with_org),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_sign_in),
 ):
     from datetime import datetime, timedelta, timezone
 
-    full_key, prefix, key_hash = _generate_api_key()
+    full_key = generate_api_key()
     expires_at = datetime.now(timezone.utc) + timedelta(days=payload.expires_in_days)
 
     api_key = ApiKey(
         user_id=user.id,
         organization_id=user.organization_id,
         name=payload.name,
-        key_prefix=prefix,
-        key_hash=key_hash,
+        key_prefix=full_key[:PREFIX_LENGTH],
+        key_sha256=hash_api_key(full_key),
         expires_at=expires_at,
     )
     db.add(api_key)
@@ -65,7 +53,7 @@ def create_api_key(
 @router.get("/api-keys", response_model=list[ApiKeyRead])
 def list_api_keys(
     db: Session = Depends(get_db_with_org),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_sign_in),
 ):
     return (
         db.query(ApiKey)
@@ -81,7 +69,7 @@ def list_api_keys(
 def revoke_api_key(
     key_id: UUID,
     db: Session = Depends(get_db_with_org),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_sign_in),
 ):
     key = (
         db.query(ApiKey)
@@ -167,8 +155,9 @@ async def test_api_endpoint(
     user: User = Depends(get_current_user),
 ):
     """Test any internal API endpoint with the user's auth token."""
-    settings = get_settings()
-    base_url = f"http://localhost:8000/api/v1"
+    if not payload.endpoint.startswith("/") or ".." in unquote(payload.endpoint):
+        raise HTTPException(status_code=400, detail="The endpoint must be a path under /api/v1")
+    base_url = "http://localhost:8000/api/v1"
     
     headers = {
         "Authorization": f"Bearer {payload.headers.get('Authorization', '').replace('Bearer ', '')}" if payload.headers and payload.headers.get('Authorization') else "",

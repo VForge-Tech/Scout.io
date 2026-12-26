@@ -105,6 +105,12 @@ REDIS_OPTIMIZATION_CACHE_TTL=600
 CORS_ORIGINS=["http://localhost:3000", "http://localhost:3001", "http://localhost:8000"]
 RATE_LIMIT_PER_IP=100/minute
 RATE_LIMIT_PER_ORG=1000/minute
+RATE_LIMIT_PER_SESSION=20/minute
+RATE_LIMIT_LOGIN=20/minute
+# Proxies in front of the API that append to X-Forwarded-For (nginx here: 1).
+# With 0, everyone behind a proxy shares one limit. Never set it too high:
+# callers could then invent their address.
+TRUSTED_PROXY_COUNT=0
 ```
 
 ### Feature flags

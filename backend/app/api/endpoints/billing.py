@@ -4,7 +4,8 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user, get_db, get_db_with_org
+from app.api.deps import get_db, get_db_with_org, require_sign_in
+from app.core.rate_limit import client_address
 from app.core.billing import razorpay_client
 from app.core.billing.limits import billing_enabled, usage_summary
 from app.core.billing.plans import PLANS, PlanTier, get_plan
@@ -61,7 +62,7 @@ def _to_dt(ts: int | None) -> datetime | None:
 @router.get("/organizations/me/billing")
 def get_billing(
     db: Session = Depends(get_db_with_org),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_sign_in),
 ):
     org = _get_org(db, user.organization_id)
     return usage_summary(db, org)
@@ -75,7 +76,7 @@ def create_checkout_session(
     payload: CheckoutSessionRequest,
     request: Request,
     db: Session = Depends(get_db_with_org),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_sign_in),
 ):
     """Create a Razorpay Subscription for the plan the user selects.
 
@@ -125,7 +126,7 @@ def create_checkout_session(
             "customer_id": customer["id"],
             "subscription_id": subscription["id"],
         },
-        ip_address=request.client.host if request.client else None,
+        ip_address=client_address(request),
     )
 
     return CheckoutSessionResponse(
@@ -142,7 +143,7 @@ def create_checkout_session(
 )
 def get_subscription_detail(
     db: Session = Depends(get_db_with_org),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_sign_in),
 ):
     """Return the org's Razorpay subscription + invoice history.
 
@@ -204,7 +205,7 @@ def change_plan(
     payload: ChangePlanRequest,
     request: Request,
     db: Session = Depends(get_db_with_org),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_sign_in),
 ):
     """Upgrade/downgrade the org's existing subscription via Razorpay's API.
 
@@ -258,7 +259,7 @@ def change_plan(
             "schedule_change_at": payload.schedule_change_at,
             "subscription_id": org.razorpay_subscription_id,
         },
-        ip_address=request.client.host if request.client else None,
+        ip_address=client_address(request),
     )
 
     return ChangePlanResponse(
@@ -278,7 +279,7 @@ def cancel_subscription(
     payload: CancelSubscriptionRequest,
     request: Request,
     db: Session = Depends(get_db_with_org),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_sign_in),
 ):
     """Cancel the org's Razorpay subscription.
 
@@ -320,7 +321,7 @@ def cancel_subscription(
             "subscription_id": org.razorpay_subscription_id,
             "cancel_at_cycle_end": payload.cancel_at_cycle_end,
         },
-        ip_address=request.client.host if request.client else None,
+        ip_address=client_address(request),
     )
 
     return CancelSubscriptionResponse(

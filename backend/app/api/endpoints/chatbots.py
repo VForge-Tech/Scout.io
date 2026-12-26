@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_db_with_org
+from app.core.rate_limit import client_address
 from app.core.billing.limits import assert_chatbot_limit, assert_message_quota
 from app.models import Chatbot, User
 from app.schemas.chatbot import ChatMessageRequest, ChatbotCreate, ChatbotRead, ChatbotUpdate
@@ -67,7 +68,7 @@ def create_chatbot(
         db, action="chatbot.created", user_id=user.id,
         organization_id=user.organization_id,
         details={"chatbot_id": str(chatbot.id), "name": chatbot.name},
-        ip_address=request.client.host if request.client else None,
+        ip_address=client_address(request),
     )
     return chatbot
 
@@ -111,7 +112,7 @@ def delete_chatbot(
         db, action="chatbot.deleted", user_id=user.id,
         organization_id=user.organization_id,
         details={"chatbot_id": str(chatbot_id)},
-        ip_address=request.client.host if request.client else None,
+        ip_address=client_address(request),
     )
     return None
 

@@ -13,6 +13,8 @@ pipelines under multi-org concurrency. Designed to answer:
 
 ## Prerequisites
 
+- `RATE_LIMIT_PER_SESSION=100000/minute` and `RATE_LIMIT_PER_IP=100000/minute` on
+  the backend: all simulated visitors share one address and send faster than a person.
 - Backend running with `MOCK_LLM=true` (or provider keys, at cost). The seed
   script and both load tests are real-network; no LLM calls are made by the
   load tests themselves.

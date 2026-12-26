@@ -17,13 +17,13 @@ export default function ApiDocs() {
 
         <h3 className="text-lg font-medium text-gray-900 mt-6 mb-2">Authentication</h3>
         <p className="text-gray-600 mb-2">
-          Use Bearer token authentication with your API key:
+          Send your API key in this header:
         </p>
         <code className="block bg-gray-50 p-3 rounded text-sm font-mono">
           X-API-Key: sco_your_api_key_here
         </code>
         <p className="text-gray-500 text-sm mt-2">
-          You can also use JWT Bearer tokens obtained from the login endpoint.
+          You can also use the access token from the login endpoint as a Bearer token.
         </p>
 
         <h3 className="text-lg font-medium text-gray-900 mt-6 mb-2">Interactive Docs</h3>

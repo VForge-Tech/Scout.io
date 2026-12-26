@@ -5,6 +5,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_db_admin, get_db_with_org, require_admin, require_platform_admin
+from app.core.rate_limit import client_address
 from app.domain.offboarding import OffboardingService
 from scripts.seed_demo import seed_demo
 from app.models import (
@@ -76,7 +77,7 @@ def update_organization(
         user_id=admin.id,
         organization_id=org_id,
         details={"changes": payload},
-        ip_address=request.client.host if request.client else None,
+        ip_address=client_address(request),
     )
 
     return {"status": "updated", "organization_id": str(org.id)}
@@ -101,7 +102,7 @@ def delete_organization(
         action="org_deleted",
         user_id=admin.id,
         organization_id=org_id,
-        ip_address=request.client.host if request.client else None,
+        ip_address=client_address(request),
     )
 
     db.delete(org)
@@ -139,7 +140,7 @@ def begin_org_offboard(
         user_id=admin.id,
         organization_id=org_id,
         details={"organization_name": org.name},
-        ip_address=request.client.host if request.client else None,
+        ip_address=client_address(request),
     )
 
     return preview
@@ -176,7 +177,7 @@ def confirm_org_offboard(
     return service.execute(
         org,
         admin_id=admin.id,
-        ip_address=request.client.host if request.client else None,
+        ip_address=client_address(request),
     )
 
 
@@ -229,7 +230,7 @@ def update_system_config(
     create_audit_log(
         db, action="system_config.updated", user_id=admin.id,
         details={"key": key, "value": payload},
-        ip_address=request.client.host if request.client else None,
+        ip_address=client_address(request),
     )
 
     return {"key": key, "value": payload}

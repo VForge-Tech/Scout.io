@@ -101,3 +101,13 @@ def test_offboarding_removes_one_tenant_only(client, pgvector, tmp_path, monkeyp
         assert [u.organization_id for u in db.query(User)] == [kept_id]
         left = db.execute(text("SELECT organization_id FROM knowledge_vectors")).scalars().all()
         assert left == [str(kept_id)] and str(gone_id) not in left
+
+
+def test_api_key_works_under_row_level_security(client):
+    a = _register(client, "alpha")
+    _register(client, "beta")
+    r = client.post("/api/v1/developer/api-keys", json={"name": "ci"}, headers=a)
+    headers = {"X-API-Key": r.json()["full_key"]}
+    r = client.post("/api/v1/chatbots", json={"name": "Bot"}, headers=headers)
+    assert r.status_code == 201, r.text
+    assert len(client.get("/api/v1/chatbots", headers=headers).json()) == 1

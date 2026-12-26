@@ -24,6 +24,7 @@ services:
       - logging=promtail
     environment:
       - DEBUG=false
+      - TRUSTED_PROXY_COUNT=1
       - VAULT_ADDR=http://vault:8200
       - VAULT_TOKEN=${VAULT_TOKEN}
     deploy:

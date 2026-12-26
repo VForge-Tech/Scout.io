@@ -125,7 +125,30 @@ curl -H "X-API-Key: sco_xxxxxxxxxxxx" http://localhost:8000/api/v1/chatbots
 ```
 
 Create at `/developer/api-keys` or `POST /api/v1/developer/api-keys`; the full
-key is shown once at creation. Revoke anytime; all requests are audited.
+key is shown once at creation. It lasts up to 365 days and can be revoked at any
+time. The list shows when a key was last used; single requests are not audited.
+
+A key acts as the user who created it, inside that user's organization, and stops
+working when the user is disabled. It is refused (403) for key management, second
+factor, billing and platform admin routes. `Authorization: Bearer sco_...` works too.
+
+## Limits
+
+Over a limit the API answers 429 with `Retry-After`. Counters are shared through
+Redis; if Redis is down, each process counts for itself.
+
+| What | Default | Setting |
+|---|---|---|
+| Sign-in requests per address | 20/minute | `RATE_LIMIT_LOGIN` |
+| Wrong passwords per account and address | 10/15 minutes | `LOGIN_FAILURES_PER_ADDRESS` |
+| Wrong passwords per account, all addresses | 100/hour | `LOGIN_FAILURES_PER_ACCOUNT` |
+| Wrong second-factor codes per user | 5/15 minutes | `MFA_FAILURES_PER_USER` |
+| Registrations per address | 10/minute | `RATE_LIMIT_REGISTER` |
+| Widget sessions per address | 100/minute | `RATE_LIMIT_PER_IP` |
+| Widget messages per visitor | 20/minute | `RATE_LIMIT_PER_SESSION` |
+| Widget messages per organization | 1000/minute | `RATE_LIMIT_PER_ORG` |
+
+Behind a proxy set `TRUSTED_PROXY_COUNT`, or all callers count as one address.
 
 ## Embedding the widget
 

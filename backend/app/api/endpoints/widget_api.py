@@ -7,7 +7,7 @@ from app.api.deps import get_db, optional_current_user
 from app.core.billing.limits import assert_message_quota
 from app.core.config import get_settings
 from app.core.pipeline.response_pipeline import ResponsePipeline, sse_wrap, store_reply
-from app.core.rate_limit import limiter, widget_org_key
+from app.core.rate_limit import hit, limit_address
 from app.core.security import create_access_token, decode_token
 from app.db.session import bind_organization, bind_platform
 from app.models import ChatSession as SessionModel
@@ -84,7 +84,11 @@ def _chatbot_context(db: Session, session: SessionModel) -> tuple:
     return chatbot, policies, reranker_enabled
 
 
-@router.post("/sessions", response_model=WidgetSessionResponse)
+@router.post(
+    "/sessions",
+    response_model=WidgetSessionResponse,
+    dependencies=[Depends(limit_address("widget-session", "rate_limit_per_ip"))],
+)
 def create_widget_session(
     payload: WidgetSessionCreate,
     db: Session = Depends(get_db),
@@ -124,7 +128,6 @@ def create_widget_session(
 
 
 @router.post("/messages", response_model=WidgetMessageResponse)
-@limiter.limit(lambda: get_settings().rate_limit_per_org, key_func=widget_org_key)
 def send_widget_message(
     payload: WidgetMessageRequest,
     request: Request,
@@ -133,6 +136,8 @@ def send_widget_message(
     session: SessionModel = Depends(get_widget_session),
 ):
     _check_session_id(payload, session)
+    hit("widget-visitor", str(session.id), get_settings().rate_limit_per_session)
+    hit("widget-org", str(session.organization_id), get_settings().rate_limit_per_org)
     org = db.query(Organization).filter(Organization.id == session.organization_id).first()
     assert_message_quota(db, org)
 
@@ -182,7 +187,6 @@ def send_widget_message(
 
 
 @router.post("/messages/stream")
-@limiter.limit(lambda: get_settings().rate_limit_per_org, key_func=widget_org_key)
 def send_widget_message_stream(
     payload: WidgetMessageRequest,
     request: Request,
@@ -200,6 +204,8 @@ def send_widget_message_stream(
     from fastapi.responses import StreamingResponse
 
     _check_session_id(payload, session)
+    hit("widget-visitor", str(session.id), get_settings().rate_limit_per_session)
+    hit("widget-org", str(session.organization_id), get_settings().rate_limit_per_org)
     org = db.query(Organization).filter(Organization.id == session.organization_id).first()
     assert_message_quota(db, org)
 

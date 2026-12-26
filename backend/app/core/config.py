@@ -63,6 +63,15 @@ class Settings(BaseSettings):
 
     rate_limit_per_ip: str = "100/minute"
     rate_limit_per_org: str = "1000/minute"
+    rate_limit_per_session: str = "20/minute"  # messages from one widget visitor
+    rate_limit_login: str = "20/minute"
+    rate_limit_register: str = "10/minute"
+    login_failures_per_address: str = "10/15 minutes"
+    login_failures_per_account: str = "100/hour"
+    mfa_failures_per_user: str = "5/15 minutes"
+    # Proxies in front of the API that append to X-Forwarded-For. With 0 the
+    # header is ignored. Too high a number lets callers choose their address.
+    trusted_proxy_count: int = 0
 
     # Feature flags (default ON for backward compatibility)
     qdrant_enabled: bool = True

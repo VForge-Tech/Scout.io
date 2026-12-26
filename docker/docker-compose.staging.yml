@@ -83,6 +83,7 @@ services:
     environment:
       - DEPLOYMENT_ENV=staging
       - DEBUG=false
+      - TRUSTED_PROXY_COUNT=1
       - VAULT_ADDR=http://vault:8200
       - VAULT_TOKEN=${STAGING_VAULT_TOKEN:-staging-root-token}
       # Env fallbacks used when a secret isn't in Vault (Vault not required in staging)
