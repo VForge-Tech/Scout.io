@@ -245,8 +245,8 @@ class SecretManager:
         return self.get_secret_or_raise("jwt_secret")
 
     def get_qdrant_url(self) -> str:
-        """Get Qdrant URL from Vault or environment."""
-        return self.get_secret_or_raise("qdrant_url")
+        """Get Qdrant URL from Vault or environment. Settings demand it where Qdrant is used."""
+        return self.get_secret("qdrant_url") or ""
 
     def get_qdrant_api_key(self) -> Optional[str]:
         """Get Qdrant API key from Vault or environment."""

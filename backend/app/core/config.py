@@ -193,6 +193,8 @@ class Settings(BaseSettings):
         # Merge with any provided kwargs (kwargs takes precedence)
         merged = {**secrets, **kwargs}
         super().__init__(**merged)
+        if self.qdrant_enabled and not self.qdrant_url:
+            raise RuntimeError("Set QDRANT_URL (in production in Vault), or QDRANT_ENABLED=false")
 
     @property
     def uses_redis_memory(self) -> bool:
