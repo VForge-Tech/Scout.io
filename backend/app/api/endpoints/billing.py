@@ -1,5 +1,6 @@
 import hashlib
 import json
+import logging
 from datetime import datetime, timezone
 from uuid import UUID
 
@@ -29,6 +30,7 @@ from app.schemas.billing import (
 from app.utils.audit import create_audit_log
 
 router = APIRouter(tags=["billing"])
+logger = logging.getLogger(__name__)
 
 
 def _require_billing_enabled() -> None:
@@ -63,6 +65,35 @@ def _to_dt(ts: int | None) -> datetime | None:
     return datetime.fromtimestamp(ts, tz=timezone.utc) if ts else None
 
 
+# States Razorpay never brings a subscription back from.
+_ENDED = ("cancelled", "completed", "expired")
+
+
+def _open_checkout(org: Organization, plan: PlanTier) -> dict | None:
+    """The unpaid subscription for this plan, if there is one to continue.
+
+    Refuses when the organization has a subscription that is or may be charged, and
+    cancels an unpaid one for another plan, so that only one can ever be paid.
+    """
+    if not org.razorpay_subscription_id:
+        return None
+    current = razorpay_client.fetch_subscription(org.razorpay_subscription_id)
+    if current.get("status") in _ENDED:
+        return None
+    if current.get("status") != "created":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                "Your organization already has a subscription. Change its plan, or cancel "
+                "it and subscribe again when it has ended."
+            ),
+        )
+    if current.get("plan_id") == plan.razorpay_plan_id and current.get("short_url"):
+        return current
+    razorpay_client.cancel_subscription(org.razorpay_subscription_id)
+    return None
+
+
 @router.get("/organizations/me/billing")
 def get_billing(
     db: Session = Depends(get_db_with_org),
@@ -85,7 +116,7 @@ def create_checkout_session(
 ):
     """Create a Razorpay Subscription for the plan the user selects.
 
-    Ensures a Razorpay customer exists for the org, then creates a subscription
+    An organization has one subscription at a time, see ``_open_checkout``. Ensures a Razorpay customer exists for the org, then creates a subscription
     against the plan's configured Razorpay Plan ID. The returned checkout/short
     URL is where the user completes payment (Razorpay-hosted).
     """
@@ -97,28 +128,39 @@ def create_checkout_session(
             detail="Unsupported plan. Choose one of: starter, growth, scale.",
         )
 
-    org = _get_org(db, user.organization_id)
+    # Two checkouts at once would both find no subscription, so one waits for the other.
+    # key_share: other tables can still get rows that point at the organization.
+    org = (
+        db.query(Organization)
+        .filter(Organization.id == user.organization_id)
+        .populate_existing()
+        .with_for_update(key_share=True)
+        .one()
+    )
 
     try:
-        customer = razorpay_client.create_customer(
-            org_id=str(org.id),
-            org_name=org.name,
-            email=user.email,
-        )
-        subscription = razorpay_client.create_subscription(
-            customer_id=customer["id"],
-            plan_key=plan.key,
-            org_id=str(org.id),
-            org_name=org.name,
-        )
+        subscription = _open_checkout(org, plan)
+        started = subscription is None
+        if started:
+            customer_id = org.razorpay_customer_id or razorpay_client.create_customer(
+                org_id=str(org.id),
+                org_name=org.name,
+                email=user.email,
+            )["id"]
+            subscription = razorpay_client.create_subscription(
+                customer_id=customer_id,
+                plan_key=plan.key,
+                org_id=str(org.id),
+                org_name=org.name,
+            )
+            org.razorpay_customer_id = customer_id
+            org.razorpay_subscription_id = subscription["id"]
     except razorpay_client.RazorpayError as e:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail=str(e),
         ) from e
 
-    org.razorpay_customer_id = customer["id"]
-    org.razorpay_subscription_id = subscription["id"]
     created = CheckoutSessionResponse(
         subscription_id=subscription["id"],
         checkout_url=subscription.get("short_url"),
@@ -127,6 +169,8 @@ def create_checkout_session(
     )
     once.save(created)
     db.commit()
+    if not started:
+        return created
 
     create_audit_log(
         db,
@@ -135,7 +179,7 @@ def create_checkout_session(
         organization_id=org.id,
         details={
             "plan": plan.key,
-            "customer_id": customer["id"],
+            "customer_id": customer_id,
             "subscription_id": subscription["id"],
         },
         ip_address=client_address(request),
@@ -154,8 +198,8 @@ def get_subscription_detail(
 ):
     """Return the org's Razorpay subscription + invoice history.
 
-    New signups with no active subscription return ``has_subscription=False`` so
-    the frontend can render a clear trial/free state instead of an error.
+    Without a subscription, or with one that was never paid or has ended,
+    ``has_subscription`` is False: the way on is a checkout, not a change of plan.
     """
     _require_billing_enabled()
     org = _get_org(db, user.organization_id)
@@ -190,7 +234,7 @@ def get_subscription_detail(
         invoices = []
 
     return SubscriptionDetail(
-        has_subscription=True,
+        has_subscription=sub.get("status") not in ("created", *_ENDED),
         subscription_id=org.razorpay_subscription_id,
         plan_id=sub.get("plan_id"),
         plan_key=plan.key if plan else org.plan,
@@ -413,6 +457,11 @@ def _apply_razorpay_event(db: Session, event: dict, event_id: str) -> WebhookRes
         )
     if event_type not in _SUBSCRIPTION_EVENTS:
         # Acknowledge but ignore unknown subscription events
+        return WebhookResponse(status="ignored", event=event_type)
+    ours = org.razorpay_subscription_id
+    if event_type != "subscription.activated" and sub_id and ours and sub_id != ours:
+        # The end of a replaced subscription must not end the one that replaced it.
+        logger.warning("%s for %s, but the subscription is %s", event_type, sub_id, ours)
         return WebhookResponse(status="ignored", event=event_type)
     if db.get(InboundEvent, ("razorpay", event_id)):
         return WebhookResponse(status="duplicate", event=event_type)

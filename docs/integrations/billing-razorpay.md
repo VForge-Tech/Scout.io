@@ -64,6 +64,13 @@ is not yet KYC-approved for live mode.
 
 Body: `{"plan": "growth"}` (must be `starter`, `growth`, or `scale`).
 
+- An organization has one subscription at a time. What happens depends on the state Razorpay
+  gives for the stored one:
+  - `cancelled`, `completed`, `expired`: a new one is created.
+  - `created` (not paid yet): the same plan gets the same `checkout_url` again; for another plan
+    the unpaid subscription is cancelled first.
+  - Anything else: `409`. Change its plan, or cancel it and subscribe again when it has ended.
+  - Razorpay does not answer: `502`, and nothing is created.
 - Ensures a Razorpay customer exists for the org (`razorpay_customer_id` stored).
 - Creates a monthly subscription against the plan's Razorpay Plan ID.
 - Returns `{subscription_id, checkout_url, plan, status}`. `checkout_url` (the Razorpay
@@ -103,7 +110,9 @@ Supported events:
 | `subscription.halted` | Sets `plan_status=halted`. Audit: `billing.plan_halted`. |
 
 The org is resolved from the subscription's `notes.organization_id` (set at checkout
-time), falling back to matching the stored `razorpay_subscription_id`.
+time), falling back to matching the stored `razorpay_subscription_id`. An event other than
+`subscription.activated` for a subscription that is not the stored one is logged and
+ignored, so the end of a replaced subscription does not end the current one.
 
 ## Usage-based billing
 
@@ -152,8 +161,8 @@ Razorpay has **no self-serve customer portal**, so subscription management is do
 in-house against its subscription APIs. Endpoints are org-scoped under
 `/api/v1/organizations/me/billing/`:
 
-- `GET /subscription` — returns `SubscriptionDetail`. New signups with no
-  `razorpay_subscription_id` get `has_subscription=false` (the frontend shows a
+- `GET /subscription` — returns `SubscriptionDetail`. Without a subscription, or with one
+  that was never paid or has ended, `has_subscription=false` (the frontend shows a
   clear trial/free state rather than an error). Otherwise it fetches the Razorpay
   subscription, maps `plan_id` back to a plan key, and lists the invoice history
   (`client.invoice.all`) — invoice listing is best-effort and won't fail the detail view.

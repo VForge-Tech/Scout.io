@@ -138,7 +138,7 @@ Merged as `337190d`, before phase 3.
 | 6.4 | Accessibility and layout | done | axe and keyboard checks pass in CI | `5b00f0d` | Before: faults on all 26 pages (118 elements), layout shift up to 0.134. After: none in either theme, at most 0.018 (Edge, 1280 by 900, replies after 300 ms). No screen reader and no Safari or Firefox was used |
 | 6.5 | Sessions in the dashboard | done | An expired token is renewed once for all requests and tabs; a wrong password is an ordinary error | `5b00f0d` | `use.spec.ts`; several tabs at once were not tried. Before, everybody was signed out after 30 minutes, and by a wrong password in the two-factor form |
 | 6.6 | Pages that did nothing | done | Policies, team, turning two-factor off and new recovery codes work | `5b00f0d` | `use.spec.ts`. Inviting is hidden, because the API has no invitation |
-| 6.7 | Billing page cannot start a second subscription | done | With a subscription, or when it cannot be loaded, no checkout | `5b00f0d` | `use.spec.ts`. The API itself still allows it |
+| 6.7 | Billing page cannot start a second subscription | done | With a subscription, or when it cannot be loaded, no checkout | `5b00f0d` | `use.spec.ts`. Since 2026-12-26 the API refuses it too, also for checkouts at the same moment: `test_billing.py`, `tests/postgres/test_jobs.py`. Never tried against Razorpay itself |
 | 6.8 | Cookie sessions and CSRF | blocked | [Decision 0008](../decisions/0008-browser-sessions.md) | | Needs a domain |
 
 Debounced search and optimistic updates stay "later" in the gap analysis.

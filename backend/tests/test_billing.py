@@ -8,6 +8,7 @@ import razorpay
 from fastapi.testclient import TestClient
 
 from app.core.billing import razorpay_client
+from app.core.billing.plans import get_plan
 from app.core.security import hash_password
 from app.models import AuditLog, ChatSession, Chatbot, KnowledgeSource, Message, Organization, User
 
@@ -138,6 +139,133 @@ def test_checkout_session_rejects_free_plan(client: TestClient, db, monkeypatch)
         json={"plan": "free"},
     )
     assert resp.status_code == 400
+
+
+class FakeRazorpay:
+    """Keeps subscriptions like Razorpay does, and what was asked of it."""
+
+    def __init__(self, monkeypatch, status=None, plan_id="plan_growth"):
+        self.subs, self.created, self.cancelled, self.customers = {}, [], [], 0
+        if status:
+            self.subs["sub_old"] = {
+                "id": "sub_old", "status": status, "plan_id": plan_id, "short_url": "https://rzp.io/old",
+            }
+        for name in ("create_customer", "create_subscription", "fetch_subscription", "cancel_subscription"):
+            monkeypatch.setattr(razorpay_client, name, getattr(self, name))
+        monkeypatch.setattr(razorpay_client, "list_subscription_invoices", lambda _id: [])
+
+    def create_customer(self, **_):
+        self.customers += 1
+        return {"id": "cust_new"}
+
+    def create_subscription(self, plan_key, **_):
+        self.created.append(plan_key)
+        sub = {"id": f"sub_{len(self.created)}", "status": "created", "short_url": "https://rzp.io/new",
+               "plan_id": get_plan(plan_key).razorpay_plan_id}
+        return self.subs.setdefault(sub["id"], sub)
+
+    def fetch_subscription(self, subscription_id):
+        return self.subs[subscription_id]
+
+    def cancel_subscription(self, subscription_id, cancel_at_cycle_end=False):
+        assert not cancel_at_cycle_end
+        self.cancelled.append(subscription_id)
+        self.subs[subscription_id]["status"] = "cancelled"
+        return self.subs[subscription_id]
+
+
+def _checkout(client, headers, plan="growth"):
+    return client.post(
+        "/api/v1/organizations/me/billing/checkout-session", headers=headers, json={"plan": plan}
+    )
+
+
+def _org_with(db, subscription_id="sub_old"):
+    org, _ = _make_org_user(db)
+    org.razorpay_subscription_id, org.razorpay_customer_id = subscription_id, "cust_old"
+    db.commit()
+    return org
+
+
+@pytest.mark.parametrize(
+    "status", ["authenticated", "active", "pending", "halted", "paused", "something_new", None]
+)
+def test_a_second_subscription_is_refused(client: TestClient, db, monkeypatch, status):
+    org = _org_with(db)
+    fake = FakeRazorpay(monkeypatch, status or "active")
+    fake.subs["sub_old"]["status"] = status
+    resp = _checkout(client, _auth_headers(client))
+    assert resp.status_code == 409
+    assert "already has a subscription" in resp.json()["detail"]
+    assert fake.created == fake.cancelled == []
+    db.refresh(org)
+    assert org.razorpay_subscription_id == "sub_old"
+
+
+@pytest.mark.parametrize("status", ["cancelled", "completed", "expired"])
+def test_after_a_subscription_ended_a_new_one_can_start(client: TestClient, db, monkeypatch, status):
+    org = _org_with(db)
+    fake = FakeRazorpay(monkeypatch, status)
+    assert _checkout(client, _auth_headers(client)).status_code == 200
+    assert (fake.created, fake.cancelled, fake.customers) == (["growth"], [], 0)
+    db.refresh(org)
+    assert (org.razorpay_subscription_id, org.razorpay_customer_id) == ("sub_1", "cust_old")
+
+
+def test_an_unpaid_checkout_is_continued(client: TestClient, db, monkeypatch):
+    _make_org_user(db)
+    fake, headers = FakeRazorpay(monkeypatch), _auth_headers(client)
+    first, second = _checkout(client, headers), _checkout(client, headers)
+    assert first.json() == second.json()
+    assert fake.created == ["growth"]
+
+
+def test_an_unpaid_checkout_for_another_plan_is_replaced(client: TestClient, db, monkeypatch):
+    org, _ = _make_org_user(db)
+    fake, headers = FakeRazorpay(monkeypatch), _auth_headers(client)
+    _checkout(client, headers, "starter")
+    assert _checkout(client, headers, "growth").json()["subscription_id"] == "sub_2"
+    assert (fake.created, fake.cancelled, fake.customers) == (["starter", "growth"], ["sub_1"], 1)
+    db.refresh(org)
+    assert org.razorpay_subscription_id == "sub_2"
+
+
+@pytest.mark.parametrize("broken", ["fetch_subscription", "cancel_subscription"])
+def test_nothing_starts_when_razorpay_does_not_answer(client: TestClient, db, monkeypatch, broken):
+    _org_with(db)
+    fake = FakeRazorpay(monkeypatch, "created", plan_id="another plan")
+
+    def fail(*_, **__):
+        raise razorpay_client.RazorpayError("down")
+
+    monkeypatch.setattr(razorpay_client, broken, fail)
+    assert _checkout(client, _auth_headers(client)).status_code == 502
+    assert fake.created == []
+
+
+@pytest.mark.parametrize(
+    "status, has", [("active", True), ("halted", True), ("created", False), ("cancelled", False)]
+)
+def test_an_unpaid_or_ended_subscription_is_not_shown_as_one(
+    client: TestClient, db, monkeypatch, status, has
+):
+    _org_with(db)
+    FakeRazorpay(monkeypatch, status)
+    detail = client.get(
+        "/api/v1/organizations/me/billing/subscription", headers=_auth_headers(client)
+    ).json()
+    assert (detail["has_subscription"], detail["status"]) == (has, status)
+
+
+@pytest.mark.parametrize("event", ["cancelled", "halted", "charged"])
+def test_an_event_of_a_replaced_subscription_changes_nothing(client: TestClient, db, event):
+    org = _org_with(db, "sub_new")
+    org.plan, org.plan_status = "growth", "trialing"
+    db.commit()
+    late = _sub_event(f"subscription.{event}", "sub_old", org.id, plan="starter")
+    assert _send(client, late) == "ignored"
+    db.refresh(org)
+    assert (org.plan, org.plan_status, org.billing_event_at) == ("growth", "trialing", None)
 
 
 # --- Webhook signature ----------------------------------------------------

@@ -232,11 +232,11 @@ export default function DashboardBilling() {
                 )}
               </section>
 
-              {!!active?.invoices.length && (
+              {!!subscription?.invoices.length && (
                 <section className="card mb-6 overflow-hidden">
                   <h2 className="section-title p-6 pb-4">Invoices</h2>
                   <Table label="Invoices" head={['Invoice', 'Issued', 'Amount', 'Status']}>
-                    {active.invoices.map((invoice) => (
+                    {subscription.invoices.map((invoice) => (
                       <tr key={invoice.id}>
                         <td className="font-medium text-gray-900">{invoice.id}</td>
                         <td>{date(invoice.issued_at)}</td>
