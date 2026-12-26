@@ -1,6 +1,8 @@
 # 0004 Demo hosting
 
-**State.** Proposed. The owner chooses, because it involves accounts and money.
+**State.** Decided on 2026-12-26: option A, the free plan, with Neon Free and Upstash
+Free. The owner keeps it free and accepts the wait: after 17 idle minutes the first
+answer took 110 s (one measurement), later ones 0.2 s.
 
 **Found.** The published site points at `scout-backend-arfb.onrender.com`. Its
 `/health` gave no response within 110 seconds on 2026-12-26. The owner's Render
@@ -20,7 +22,7 @@ Prices read on 2026-12-26; check again before paying.
 | | A. Render free | B. Render paid web | C. Fly.io | D. Google Cloud Run |
 |---|---|---|---|---|
 | Web process | $0, 512 MB, 0.1 CPU | $7 a month, 512 MB | $3.69 (512 MB) or $6.70 (1 GB) a month if always on | Free monthly allowance: 180,000 vCPU-seconds, 360,000 GiB-seconds |
-| First request after idle | Sleeps after 15 min, about 1 min to wake | None | None if always on | Not measured; depends on image size and a 14 s import |
+| First request after idle | Sleeps after 15 min, 110 s to wake (measured) | None | None if always on | Not measured; depends on image size and a 14 s import |
 | Worker later | From $7 | From $7 | Another machine, same rates | Worker pools, at least one always running |
 | Notes | 750 hours a month | Simplest; `render.yaml` exists | Card needed; new accounts get a small credit | Card needed; most setup |
 
