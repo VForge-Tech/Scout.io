@@ -34,10 +34,11 @@ services:
         value: demo
       - key: CORS_ORIGINS
         value: '["https://vforge-tech.github.io"]'
-      # Render does not document how many proxies add to X-Forwarded-For. With 1
-      # nobody can invent an address; see the check in the guide.
+      # Render does not document how many proxies add to X-Forwarded-For. Measured
+      # on 2026-12-26: 3. With 1 all visitors share a few internal addresses and
+      # with 4 a caller can invent one; see the check in the guide.
       - key: TRUSTED_PROXY_COUNT
-        value: "1"
+        value: "3"
 
       # The demo
       - key: DEMO_ENABLED

@@ -162,11 +162,13 @@ everything a visitor may do; the server refuses the rest.
    - `REDIS_URL`: starts with `rediss://`.
    - `GEMINI_API_KEY`.
 4. When `/health/ready` answers, check the caller's address. Render does not
-   document its proxies, so `TRUSTED_PROXY_COUNT` has to be tried:
-   - From one computer, more than 20 sign-ins must end in 429 even with an invented
-     header:
+   document its proxies, so `TRUSTED_PROXY_COUNT` was measured: 3 on 2026-12-26.
+   Repeat the check when Render changes its network:
+   - From one computer, exactly 20 sign-ins an hour must succeed, even with an
+     invented header:
      `for i in $(seq 25); do curl -s -o /dev/null -w '%{http_code} ' -X POST -H "X-Forwarded-For: 203.0.113.$i" https://YOUR-SERVICE.onrender.com/api/v1/auth/demo; done`.
-     If all give 200, the number is too high.
+     If all give 200, the number is too high. If some succeed after the first 429,
+     it is too low: several proxies are counted instead of the caller.
    - Right after that, open the demo from a phone on mobile data. If it is refused
      too, all visitors share one address: raise the number by one and repeat both.
 5. In the GitHub repository set the secret `NEXT_PUBLIC_API_URL` to the service's
