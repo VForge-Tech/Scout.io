@@ -35,8 +35,8 @@ These are not on any checklist and matter more than most items that are.
 | Compose builds | `docker/*.yml` use context `../backend`, but the Dockerfile copies `backend/requirements.txt`, which needs the repository root. Read | improve | Quick-start, staging and production compose cannot build | 1 |
 | Hosted dashboard | Login, signup and four more pages use relative `fetch('/api/...')`; GitHub Pages returns 404 (run) | improve | Nobody can sign in on the hosted site | 1 |
 | Embeddable bundle | Rollup leaves React external, so the snippet needs React globals on the host page; the snippet's `apiUrl` is the application name and its CDN host is a placeholder. Read | improve | The copy-paste embed cannot run on a normal site | 4 |
-| Request metrics | `core/metrics.py` resolves the route before routing. Run: every request is labelled `/api/v1` | improve | No per-endpoint latency, so no p95 | 7 |
-| Nightly backup | `docker/backup/entrypoint.sh` writes a user field (`root`) into a BusyBox crontab, which has none; start-up backup defaults to off in `docker-compose.prod.yml`. Read | improve | Backups probably never run | 7 |
+| Request metrics | `core/metrics.py` resolves the route before routing. Run: every request is labelled `/api/v1` | improve | No per-endpoint latency, so no p95. **Done in phase 2** | 7 |
+| Nightly backup | `docker/backup/entrypoint.sh` writes a user field (`root`) into a BusyBox crontab, which has none; start-up backup defaults to off in `docker-compose.prod.yml`. Read | improve | Backups probably never run. **Done: schedule, uploads, metric and alert** | 7 |
 
 ## Fast
 
@@ -52,7 +52,7 @@ These are not on any checklist and matter more than most items that are.
 | WebP | No raster images are shipped | not suitable | Use WebP or SVG if marketing images are added | - |
 | API pagination | `.all()` without a limit in chatbots, policies, sources, API keys, webhooks, admin organizations and the onboarding funnel. Admin logs take an unbounded `limit` | add | Cursor pagination (`created_at`, `id`) with a maximum page | 2 |
 | N+1 fixes | `sessions.py` counts messages per session (51 queries). The onboarding funnel runs 4 per organization. The dashboard fetches sources per chatbot | improve | Group in SQL | 2 |
-| Brotli | GitHub Pages sent gzip (run). nginx and FastAPI do not compress | improve | Turn on compression in nginx for JSON, never for event streams. Brotli only if a CDN offers it | 7 |
+| Brotli | GitHub Pages sent gzip (run). nginx and FastAPI do not compress | improve | Turn on compression in nginx for JSON, never for event streams. Brotli only if a CDN offers it. **Gzip for JSON and scripts in nginx, streams left alone** | 7 |
 
 ## Looks good
 
@@ -94,7 +94,7 @@ These are not on any checklist and matter more than most items that are.
 | Horizontal scaling | One uvicorn process. Uploads go to local disk; rate limits are in memory; migrations run at start | improve | Object storage, shared limits, migration step | 1 to 3 |
 | Job queue | Four Celery applications share one Redis queue named `celery`. Each worker knows only its own tasks, so it discards the other's: with the embedding and billing workers of the production file both running, tasks go missing. `celery_beat` runs an app with no schedule, so daily analytics never run | improve | One application, named queues. [Decision 0002](../decisions/0002-message-broker.md) | 3, done |
 | Stateless servers | Nearly: uploads and rate limits hold state | improve | As above | 2, 3 |
-| Load balancing | nginx with a single upstream; no event-stream settings beyond the response header | improve | Several replicas; the host does this on a managed platform | 7 |
+| Load balancing | nginx with a single upstream; no event-stream settings beyond the response header | improve | Several replicas; the host does this on a managed platform. **Done for Compose: `--scale backend=N`, drilled with one copy killed** | 7 |
 | Circuit breakers | `core/ai/router.py` has a fallback chain and a 30 s timeout per model, so three dead models cost 90 s | add | Per provider, state in Redis, half-open probe, total deadline | 5 |
 | Idempotency keys | None. Razorpay events are not deduplicated | add | [Decision 0006](../decisions/0006-idempotency.md) | 3, done |
 
@@ -102,17 +102,17 @@ These are not on any checklist and matter more than most items that are.
 
 | Item | Current state and evidence | Verdict | Reason | Phase |
 |---|---|---|---|---|
-| Error tracking | None | add | Sentry protocol, off unless `SENTRY_DSN` is set; scrub message text. Choice of service is the owner's | 7 |
+| Error tracking | None | add | Sentry protocol, off unless `SENTRY_DSN` is set; scrub message text. Choice of service is the owner's. **Done, off until `SENTRY_DSN` is set. The choice of service is open** | 7 |
 | Feature flags | Settings such as `billing_enabled`, `qdrant_enabled`, `mock_llm` | have | Enough. Per-tenant flags fit in `organizations.configuration`; no flag service | - |
 | Health checks | `/health` is fine. `/health/ready` returns 200 when degraded, and treats "skipped" as degraded; admin and developer checks call `db.bind.text`, which does not exist | improve | 503 when a required dependency is down | 1 |
-| Staging site | `docker-compose.staging.yml`, manual, no host | improve | Needs a host. Keep the file building in CI meanwhile | 7 |
-| Automated backups | Script for PostgreSQL and Qdrant to S3 storage with retention; the schedule looks broken (above) | improve | Fix, alert when a backup is missing, drill | 7 |
-| Structured logging | JSON formatter with trace id; error text can carry connection strings to clients through health endpoints | improve | Redact; add organization id | 7 |
-| OpenTelemetry | `core/tracing.py` only copies `X-Trace-ID` | add | FastAPI, SQLAlchemy, Redis, httpx, Celery; OTLP export off by default | 7 |
+| Staging site | `docker-compose.staging.yml`, manual, no host | improve | Needs a host. Keep the file building in CI meanwhile. **The file starts now and CI starts it for every change to it. No host yet** | 7 |
+| Automated backups | Script for PostgreSQL and Qdrant to S3 storage with retention; the schedule looks broken (above) | improve | Fix, alert when a backup is missing, drill. **Done** | 7 |
+| Structured logging | JSON formatter with trace id; error text can carry connection strings to clients through health endpoints | improve | Redact; add organization id. **Done, with trace, organization and job ids** | 7 |
+| OpenTelemetry | `core/tracing.py` only copies `X-Trace-ID` | add | FastAPI, SQLAlchemy, Redis, httpx, Celery; OTLP export off by default. **Done, off by default** | 7 |
 | API timeouts | Model 30 s, reranker 2 s, connectors 30 s. `RequestTimeoutMiddleware` exists, unused. No database timeout. Qdrant checks have none | improve | Database `statement_timeout`, total chat deadline. Do not enable that middleware: it would cut streams | 2, 5 |
 | Integration tests | 241 backend tests, on SQLite; store tests use mocks, which is why the retrieval defects passed. The 8 PostgreSQL tests are skipped. Run: 223 passed, 8 skipped, 10 errors | improve | PostgreSQL with pgvector in CI | 1 |
-| Automated rollbacks | Images are tagged by commit; deployment is manual | later | Needs a deploy target. Roll back on failed readiness; migrations stay backward compatible | 7 |
-| p95 latency | Histogram exists with a single path label; one report from August 2026 | improve | Fix the label, define objectives, alert on burn rate | 7 |
+| Automated rollbacks | Images are tagged by commit; deployment is manual | later | Needs a deploy target. Roll back on failed readiness; migrations stay backward compatible. **Done as `scripts/deploy.sh`; nothing deploys by itself** | 7 |
+| p95 latency | Histogram exists with a single path label; one report from August 2026 | improve | Fix the label, define objectives, alert on burn rate. **Objectives and burn-rate alerts exist; the numbers are a proposal** | 7 |
 
 ## Also evaluated
 
@@ -127,14 +127,14 @@ These are not on any checklist and matter more than most items that are.
 | Semantic answer cache | None | later | Can return a wrong answer to a similar question. Needs the evaluation set first; key by tenant, chatbot and source version | 5 |
 | Token and cost budgets | Monthly message limit only; usage recorded after the fact | add | Reserve before the call, settle after. The demo needs a hard cap | 4, 5 |
 | CSRF protection | Not needed with bearer tokens | add | With cookies: `SameSite`, origin check, token | 6 |
-| Secret and image scanning, SBOM | None | add | gitleaks, Trivy, and SBOM from the image build | 1 (secrets, dependencies), 7 |
+| Secret and image scanning, SBOM | None | add | gitleaks, Trivy, and SBOM from the image build. **Done: grype in CI, SBOM on published images** | 1 (secrets, dependencies), 7 |
 | Partitioning and retention | None; `messages` and `analytics_events` grow forever | later | Retention by plan first, with batched deletes. Partition `messages` monthly past roughly 50 million rows | 2 (retention), later |
 | Zero-downtime migrations | Run at container start by every replica | improve | Separate step under an advisory lock; add, backfill, switch, drop | 1 |
-| Restore drills | A restore script exists; no drill recorded | add | Quarterly, with measured time | 7 |
+| Restore drills | A restore script exists; no drill recorded | add | Quarterly, with measured time. **Done: a workflow, every three months and on changes** | 7 |
 | Contracts | Both SDKs call routes that do not exist (`/widget/chatbots/{id}/messages`, `/retrieval/search`) with the API key as Bearer. Their tests mock HTTP | improve | Check in `openapi.json`; run SDK and widget tests against the real app | 2 |
 | RAG evaluation in CI | `scripts/eval_reranker.py` only. The "adversarial" tests assert on mocked replies | add | Small fixed question set: retrieval hit rate every pull request, model-graded nightly | 5 |
 | Accessibility | 1 `aria-` attribute in the dashboard | add | Labels, focus, contrast, axe in CI. **Done: axe finds nothing on 26 pages in both themes, checked in CI. No screen reader was used** | 6 |
-| Data export and deletion | Offboarding by a platform admin. No export, and no deletion for one end customer | improve | Export as an async job; delete by `customer_id` | 7 (moved from 3) |
+| Data export and deletion | Offboarding by a platform admin. No export, and no deletion for one end customer | improve | Export as an async job; delete by `customer_id`. **Done for one customer through the API, export in the request itself. An organization still has no export of everything** | 7 (moved from 3) |
 | Retired model names | `gemini-1.5-flash`, `text-embedding-004`, `claude-3-haiku-20240307` and `gpt-3.5-turbo` are shut down; `gpt-4o` and `gpt-4o-mini` stop on 2027-01-14 ([Google](https://ai.google.dev/gemini-api/docs/deprecations), [Anthropic](https://platform.claude.com/docs/en/about-claude/model-deprecations), [OpenAI](https://developers.openai.com/api/docs/deprecations)) | improve | Every model in `render.yaml` is gone | 1 |
 | Kafka, Kubernetes, multi-region | None | not suitable | No load that needs them: [0001](../decisions/0001-modular-monolith.md), [0002](../decisions/0002-message-broker.md) | - |
 | Agent orchestration in the product | Fixed pipeline | later | [Decision 0009](../decisions/0009-agent-orchestration.md) | 5 |

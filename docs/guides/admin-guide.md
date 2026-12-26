@@ -122,11 +122,12 @@ During an incident:
 1. Check `/admin/system-health` and `GET /health/ready` for dependency status.
 2. Follow the relevant runbook:
    - Data loss / corruption / failed migration → `docs/operations/disaster-recovery.md`
-   - Data-deletion requests → **offboarding** above.
+   - Data-deletion requests → **offboarding** above for an organization; for one customer of
+     it, "Export and deletion for one customer" in the security document.
    - Provider or infrastructure alerts → `docs/operations/monitoring-observability.md`
      (Alertmanager → Slack; trace-id → Grafana deep links).
-3. Restore from nightly backup via `scripts/restore.sh --latest` only when
-   appropriate (it wipes the datastore volumes — see the DR runbook).
+3. Restore a backup with `scripts/restore.sh` when data is lost. What was written after it
+   is gone; the runbook says how to undo a wrong restore.
 
 ## Related documentation
 

@@ -41,12 +41,15 @@ Every request gets a `trace_id` (`X-Trace-ID` response header, set by
   "path": "/api/v1/chatbots",
   "status": 200,
   "duration_ms": 42,
-  "grafana_link": "http://grafana:3000/explore?orgId=1&left=now-6h&right=now&query=%7Bjob%3D%22scout-backend%22%7D%20%7C%3D%20%22trace_id%22%3A%20%229f2c1a7e...%22"
+  "grafana_link": "http://grafana:3000/explore?schemaVersion=1&orgId=1&panes=..."
 }
 ```
 
-The `grafana_link` opens Loki Explore filtered to the JSON log line carrying
-that exact `trace_id` (`{job="scout-backend"} |= "trace_id": "<id>"`). An
+Every line logged during a request carries its `trace_id` and `organization_id`, and every line of
+a background job its `job_id` and `job_kind`. The request that adds a job logs `job_added`
+with both ids, which leads from one to the other. The `grafana_link` opens Loki with
+all lines of the `trace_id`. Passwords in addresses, tokens and API keys are replaced by
+`***` before a line is written. An
 on-call engineer can:
 
 1. Receive a Slack alert (e.g. `APIErrorRateHigh`).
@@ -59,6 +62,35 @@ The Grafana base URL is configurable via `GRAFANA_BASE_URL` (default
 For the link to be usable from a workstation, set it to the externally
 reachable Grafana URL (e.g. `https://grafana.scout.io`).
 
+## Error reports and traces
+
+Both are off until an address is set, and work without the other parts.
+
+- **Error reports:** `SENTRY_DSN`, for Sentry or a GlitchTip of your own. A report holds the
+  error, the stack, the route, `trace_id` and `organization_id`. Request bodies, headers,
+  query strings, variables and all but the first line of an error message are left out, because
+  they can contain what customers wrote (`app/core/telemetry.py`).
+- **Traces:** `OTEL_EXPORTER_OTLP_ENDPOINT`, for any OpenTelemetry collector (OTLP over HTTP).
+  Requests, SQL statements without their values, Redis commands, calls to other servers
+  and jobs. The id of the trace is the `trace_id` of the log. A job starts a trace of its own.
+  The other `OTEL_` variables work as documented by OpenTelemetry, for example
+  `OTEL_TRACES_SAMPLER=parentbased_traceidratio` with `OTEL_TRACES_SAMPLER_ARG=0.1`.
+
+`RELEASE` names the commit in both; Compose fills in the image tag.
+
+## Objectives
+
+| | Objective over 30 days | Allowed |
+|---|---|---|
+| Requests that do not end with a 5xx status | 99.5% | 3.6 hours of complete failure |
+| Requests that do not wait for a model, answered within 0.5 s | 95% | |
+
+A first proposal, not a promise to customers: there is no production traffic yet to
+base them on. Refusing because too much is going on (503) counts as a failure. The alerts
+look at how fast the allowance is used up: 14.4 times as fast as even use for an hour is
+urgent, 6 times for six hours is not. Below 100 requests in the period they stay quiet.
+`docker/prometheus/alerts_test.yml` tests them.
+
 ## Alerting
 
 Prometheus rules live in `docker/prometheus/alerts.yml`:
@@ -70,6 +102,9 @@ Prometheus rules live in `docker/prometheus/alerts.yml`:
 | `CeleryQueueGrowing`        | depth of a broker queue rising over 10m and > 10                           | warning  | 5m   |
 | `JobsGivenUp`               | `scout_jobs{status="dead"}` rose in 30m                                    | warning  | now  |
 | `JobsNotPickedUp`           | `scout_jobs_overdue > 0`: no worker, or no broker                          | critical | 5m   |
+| `RequestsFailingFast` / `RequestsFailingSlowly` | the objective above, 1 h / 6 h                 | critical / warning | 2m |
+| `RequestsSlow`              | the objective above, 6 h                                                   | warning  | 2m   |
+| `BackupMissing` / `BackupFailed` | none from the last 26 h, or nothing reports / the newest failed       | critical / warning | 30m / now |
 | `LLMFallbackRateHigh`       | fallback triggers > 10% of requests                                        | warning  | 10m  |
 
 ### Slack
@@ -129,6 +164,8 @@ Re-run config checks after edits:
 ```bash
 docker run --rm -v "$PWD/docker/prometheus:/etc/prometheus:ro" \
   --entrypoint promtool prom/prometheus:v2.53.0 check config /etc/prometheus/prometheus.yml
+docker run --rm -v "$PWD/docker/prometheus:/etc/prometheus:ro" \
+  --entrypoint promtool prom/prometheus:v2.53.0 test rules /etc/prometheus/alerts_test.yml
 ```
 
 Loki / promtail / alertmanager configs are validated by their `-config.file`

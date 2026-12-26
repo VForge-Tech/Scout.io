@@ -1366,7 +1366,9 @@ vault operator raft snapshot restore vault-snapshot.snap
 
 - Ensure `DEPLOYMENT_ENV=production` is set
 - Check logs for Vault connection errors
-- Verify all required secrets exist in Vault
+- Verify all required secrets exist in Vault: `database_url`, `migration_database_url`, `redis_url`,
+  `qdrant_url`, `jwt_secret`, `celery_broker_url`. The others may be missing; production does not
+  look for them in the environment
 ---
 
 ## Org offboarding (merged)
@@ -1610,13 +1612,11 @@ safeguards and subprocessor disclosure.
 
 ### 4.1 Backups — the 6.1 policy (`docker/backup/backup.sh`)
 
-- **Schedule:** nightly via cron (`CRON_SCHEDULE`, default 03:00 UTC) plus one backup on
-  container start (`BACKUP_ON_START`, default true).
-- **Retention:** **daily backups pruned after 30 days; weekly backups pruned after 90 days**
-  (`retention_prune daily 30`, `retention_prune weekly 90`, `backup.sh:91-92`). Weekly
-  archives are written on Sundays under `weekly/<YEAR>/W<week>/`.
-- **Contents:** Postgres logical dump (`pg_dump -Fc`) + Qdrant collection snapshot.
-  **Redis caches and uploaded source files are NOT backed up.**
+- **Schedule:** nightly (`BACKUP_CRON_SCHEDULE`, default 03:00 UTC), and at container start when
+  the newest backup is older than 25 hours.
+- **Retention:** daily backups 30 days, Sunday's 90 days.
+- **Contents:** PostgreSQL, the Qdrant collection and uploaded files. Not Redis, Vault or
+  settings files. See [backup and recovery](disaster-recovery.md).
 - **DPA implication:** customer content in backups is retained up to **30 days (daily)** or
   **90 days (weekly)** in object storage. Org offboarding (§5) deletes live data but does NOT
   retroactively remove prior backups — they age out on schedule. Both facts must be disclosed
@@ -1630,6 +1630,29 @@ safeguards and subprocessor disclosure.
   (offboarding, or manual per-org/user deletion). No automatic purging of active data.
 - **Provider-side retention:** LLM providers retain prompts/outputs on their own schedules —
   see Section 6. Scout cannot independently guarantee deletion at those providers.
+
+### 4.3 Export and deletion for one customer
+
+A customer of an organization is the `customer_id` its website passes to the widget. Someone of
+the organization who signed in (API keys are refused) sends it in the body, because it may be an
+email address:
+
+- `POST /api/v1/organizations/me/customers/export` returns the customer's conversations.
+- `POST /api/v1/organizations/me/customers/delete` deletes them, their events and the caches that
+  may repeat them. There is no undo. The audit log keeps that it happened and how many
+  conversations there were, not whose.
+
+Conversations without a `customer_id` cannot be found this way. Backups keep deleted
+conversations until they expire (4.1): after a restore, delete them again. The dashboard has no
+page for this yet.
+
+### 4.4 Logs, error reports and traces
+
+Log lines hold ids, routes and errors, and passwords, tokens and keys are replaced before
+they are written. Error messages of model providers are logged as they are. Loki keeps logs
+30 days. Error reports and traces are sent only when configured, without request bodies,
+variables or values of SQL statements; the service that receives them is then a
+sub-processor.
 
 ---
 

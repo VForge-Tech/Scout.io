@@ -138,9 +138,9 @@ docker compose -f docker/docker-compose.yml -f docker/docker-compose.prod.yml ps
 docker compose ... logs -f backend
 ```
 
-Grafana is available at `http://<host>:3001` (default admin/admin — change via
-`GRAFANA_ADMIN_USER` / `GRAFANA_ADMIN_PASSWORD`). Prometheus: `:9090`, Loki:
-`:3100`, Alertmanager: `:9093`.
+Grafana, Prometheus, Loki and Alertmanager listen only on the machine itself. What has to be
+set before the first start, and how to reach them:
+[Production](../operations/staging-deployment.md#production).
 
 ## Public demo on Render
 

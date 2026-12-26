@@ -18,26 +18,29 @@ Last updated: 2026-12-26.
 Not tested at the baseline: Docker images and compose files, real model calls,
 load, backup and restore.
 
-## Latest full run (phase 6 branch, same machine)
+## Latest full run (phase 7 branch, same machine)
 
 | Check | Result |
 |---|---|
-| Backend tests (SQLite, in-memory Redis and Qdrant) | 542 passed in 54 s with 7 workers |
-| Backend tests (PostgreSQL 16.2, pgvector 0.6.2, application role) | 42 passed; 2 skipped because they need a broker |
-| Frontend | 16 passed; type check and build pass |
-| Every page in a browser (Edge, invented API) | 75 passed in 51 s |
-| Built dashboard against a real API and worker on PostgreSQL | One pass by script: sign-up, chatbot, source indexed, undo, policies, playground, team, API key, renewed token, logout, sign-in. Model replies were canned |
+| Backend tests (SQLite, in-memory Redis and Qdrant) | 560 passed, and `test_secrets.py` added after that run passed on its own |
+| Backend tests (PostgreSQL 16.2, pgvector 0.6.2, application role) | 42 passed; 2 skipped because they need a broker. The test for one customer's data was added after that run and passed on its own |
+| Alert rules (promtool 2.53.0) | 20 rules valid; their tests pass |
+| Shell scripts (shellcheck) | No findings |
+| Compose files | Valid. Not started here, because Docker does not run on this machine |
+| Frontend (one unit test added since phase 6) | 17 unit and 75 browser tests passed, also in CI |
 | Widget (unchanged since phase 4) | 10 passed; type check and build pass |
 | Load, 40 users (phase 2; not repeated) | [Before and after](../operations/monitoring-observability.md#results-data-path-2026-12-26) |
 
 Phase 1 also ran a real server by hand; see its rows below.
 
-Not tested: running the compose files or the published images, any real
-model or embedding call, MySQL sources, the hosted API, backup and restore, the
-platform admin pages against a real API.
+Not tested: the drills on GitHub (`scripts/drill.sh` has not run anywhere yet), restoring a Qdrant
+snapshot, the production Compose file, the published images, any real model or embedding call,
+MySQL sources, the hosted API, the platform admin pages against a real API.
 
 Before the next deployment: run a worker, or deleted things stay hidden and are never removed. A release
-before phase 6 cannot check an Argon2id password, so going back locks out whoever signed in since. Also set `RABBITMQ_PASSWORD` (or keep Redis as broker), start
+before phase 6 cannot check an Argon2id password, so going back locks out whoever signed in since. For the production Compose file read
+[Production](../operations/staging-deployment.md#production): ports, required passwords and `DEPLOYMENT_ENV`
+changed in phase 7. Also set `RABBITMQ_PASSWORD` (or keep Redis as broker), start
 with `--remove-orphans`, let organizations create webhook secrets, sync every knowledge source again (chunk ids and the
 embedding model changed), and read "Two database roles" in the
 [system architecture](../architecture/system-architecture.md).
@@ -132,17 +135,28 @@ Merged as `337190d`, before phase 3.
 |---|---|---|---|---|---|
 | 6.1 | Undo for chatbots, sources and policies | done | Hidden at once, back within ten minutes, then removed with its vectors | `af80c69` | `test_undo.py`, `use.spec.ts`, and by script against a real worker. A deleted chatbot used to leave its vectors behind |
 | 6.2 | Argon2id, sign-in sessions that can be ended | done | Logout ends the refresh token; a second use ends the session | `af80c69` | `test_user_sessions.py`. An access token still works for up to 30 minutes after logout |
-| 6.3 | Shared shell, dialog, messages, fields, states, dark theme | done | No page without a waiting, failed and empty state | this commit | `pages.spec.ts` for 10 dashboard and 6 admin pages; the developer pages use the same parts but have no failure test. A failed list used to look empty |
-| 6.4 | Accessibility and layout | done | axe and keyboard checks pass in CI | this commit | Before: faults on all 26 pages (118 elements), layout shift up to 0.134. After: none in either theme, at most 0.018 (Edge, 1280 by 900, replies after 300 ms). No screen reader and no Safari or Firefox was used |
-| 6.5 | Sessions in the dashboard | done | An expired token is renewed once for all requests and tabs; a wrong password is an ordinary error | this commit | `use.spec.ts`; several tabs at once were not tried. Before, everybody was signed out after 30 minutes, and by a wrong password in the two-factor form |
-| 6.6 | Pages that did nothing | done | Policies, team, turning two-factor off and new recovery codes work | this commit | `use.spec.ts`. Inviting is hidden, because the API has no invitation |
-| 6.7 | Billing page cannot start a second subscription | done | With a subscription, or when it cannot be loaded, no checkout | this commit | `use.spec.ts`. The API itself still allows it |
+| 6.3 | Shared shell, dialog, messages, fields, states, dark theme | done | No page without a waiting, failed and empty state | `5b00f0d` | `pages.spec.ts` for 10 dashboard and 6 admin pages; the developer pages use the same parts but have no failure test. A failed list used to look empty |
+| 6.4 | Accessibility and layout | done | axe and keyboard checks pass in CI | `5b00f0d` | Before: faults on all 26 pages (118 elements), layout shift up to 0.134. After: none in either theme, at most 0.018 (Edge, 1280 by 900, replies after 300 ms). No screen reader and no Safari or Firefox was used |
+| 6.5 | Sessions in the dashboard | done | An expired token is renewed once for all requests and tabs; a wrong password is an ordinary error | `5b00f0d` | `use.spec.ts`; several tabs at once were not tried. Before, everybody was signed out after 30 minutes, and by a wrong password in the two-factor form |
+| 6.6 | Pages that did nothing | done | Policies, team, turning two-factor off and new recovery codes work | `5b00f0d` | `use.spec.ts`. Inviting is hidden, because the API has no invitation |
+| 6.7 | Billing page cannot start a second subscription | done | With a subscription, or when it cannot be loaded, no checkout | `5b00f0d` | `use.spec.ts`. The API itself still allows it |
 | 6.8 | Cookie sessions and CSRF | blocked | [Decision 0008](../decisions/0008-browser-sessions.md) | | Needs a domain |
 
 Debounced search and optimistic updates stay "later" in the gap analysis.
 
-Phase 7 is described in [README.md](README.md#phases); its checkpoints
-are added here when the phase starts.
+## Phase 7: operations
+
+| Id | Checkpoint | State | Acceptance | Commit | Evidence |
+|---|---|---|---|---|---|
+| 7.1 | Backup and restore | doing | A drill brings back database, vectors and files | this branch | By hand against PostgreSQL 16.2 and an S3 test server: data back after a later change; damaged, unfinished and partly hidden backups refused with the live data untouched. Qdrant and the whole procedure run in the Drill workflow, which waits for its first run |
+| 7.2 | Compose files that start | doing | The drill starts staging | this branch | Before, Vault's health check asked over HTTPS a server that speaks HTTP, and everything waited for Vault. Production published PostgreSQL, Redis and the monitoring to the network, and had no shared folder for uploads |
+| 7.3 | Deploy and go back | doing | A release that does not start is replaced by the one before | this branch | `scripts/deploy.sh`; in the Drill workflow |
+| 7.4 | Several copies of the API | doing | Killing one of two loses no request | this branch | nginx follows Docker's name server; in the Drill workflow |
+| 7.5 | Logs joined by ids, without secrets | done | | this branch | `test_telemetry.py`. Workers log JSON too; the Grafana link pointed at a label that did not exist |
+| 7.6 | Error reports and traces | done | Neither contains what a customer wrote | this branch | `test_telemetry.py` reads the events as they would be sent. Never sent to a real service |
+| 7.7 | Objectives and alerts | done | Rules have tests | this branch | `alerts_test.yml`. Alertmanager has never sent a message |
+| 7.8 | Image scan and list of contents | doing | CI stops at a critical flaw that has a fix | this branch | Waits for its first run |
+| 7.9 | Export and deletion for one customer | done | Only that customer, only that organization | this branch | `test_customers.py`, `tests/postgres/test_flows.py`. No page in the dashboard |
 
 ## Waiting for the owner
 

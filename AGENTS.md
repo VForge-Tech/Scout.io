@@ -32,7 +32,7 @@ analysis was checked against running code and wins.
 | `widget/` | Embeddable chat widget | [widget/AGENTS.md](widget/AGENTS.md) |
 | `sdk/` | JS and Python clients | [gap analysis, "Contracts"](docs/plan/gap-analysis.md#also-evaluated) |
 | `services/reranker/` | Separate reranking service | [vector DB](docs/integrations/vector-db-qdrant.md) |
-| `docker/`, `render.yaml`, `.github/workflows/` | Deployment and CI | [staging](docs/operations/staging-deployment.md) |
+| `docker/`, `render.yaml`, `.github/workflows/` | Deployment and CI | [staging](docs/operations/staging-deployment.md), [recovery](docs/operations/disaster-recovery.md) |
 | `load-tests/` | Locust suites | [load-tests/README.md](load-tests/README.md) |
 
 ## Commands
@@ -49,6 +49,10 @@ TEST_POSTGRES_URL=postgresql+psycopg2://postgres:postgres@localhost:5432/postgre
 cd frontend && npm ci && npm test && npm run typecheck && npm run build && npm run test:browser
 cd widget   && npm ci && npm test && npm run lint && npm run build
 ```
+
+`scripts/drill.sh` (Docker, ports 8080 and 8443) starts the staging Compose file, loses its data and
+restores it, deploys a broken release and goes back. CI runs it when `docker/`, migrations or
+its scripts change.
 
 ## Rules
 
