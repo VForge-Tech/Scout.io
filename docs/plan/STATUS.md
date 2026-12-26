@@ -26,15 +26,14 @@ load, backup and restore.
 | Backend tests (PostgreSQL 16.2, pgvector 0.6.2, application role) | 42 passed; 2 skipped because they need a broker. The test for one customer's data was added after that run and passed on its own |
 | Alert rules (promtool 2.53.0) | 20 rules valid; their tests pass |
 | Shell scripts (shellcheck) | No findings |
-| Compose files | Valid. Not started here, because Docker does not run on this machine |
+| Compose files | Valid. Staging is started by the Drill workflow; the production file has never been started |
 | Frontend (one unit test added since phase 6) | 17 unit and 75 browser tests passed, also in CI |
 | Widget (unchanged since phase 4) | 10 passed; type check and build pass |
 | Load, 40 users (phase 2; not repeated) | [Before and after](../operations/monitoring-observability.md#results-data-path-2026-12-26) |
 
 Phase 1 also ran a real server by hand; see its rows below.
 
-Not tested: the drills on GitHub (`scripts/drill.sh` has not run anywhere yet), restoring a Qdrant
-snapshot, the production Compose file, the published images, any real model or embedding call,
+Not tested: the production Compose file, the published images, any real model or embedding call,
 MySQL sources, the hosted API, the platform admin pages against a real API.
 
 Before the next deployment: run a worker, or deleted things stay hidden and are never removed. A release
@@ -148,15 +147,15 @@ Debounced search and optimistic updates stay "later" in the gap analysis.
 
 | Id | Checkpoint | State | Acceptance | Commit | Evidence |
 |---|---|---|---|---|---|
-| 7.1 | Backup and restore | doing | A drill brings back database, vectors and files | this branch | By hand against PostgreSQL 16.2 and an S3 test server: data back after a later change; damaged, unfinished and partly hidden backups refused with the live data untouched. Qdrant and the whole procedure run in the Drill workflow, which waits for its first run |
-| 7.2 | Compose files that start | doing | The drill starts staging | this branch | Before, Vault's health check asked over HTTPS a server that speaks HTTP, and everything waited for Vault. Production published PostgreSQL, Redis and the monitoring to the network, and had no shared folder for uploads. The first drill found that staging workers had no `JWT_SECRET` and stopped at once, unnoticed; workers now have a health check |
-| 7.3 | Deploy and go back | doing | A release that does not start is replaced by the one before | this branch | `scripts/deploy.sh`; in the Drill workflow |
-| 7.4 | Several copies of the API | doing | Killing one of two loses at most the request it was answering | this branch | nginx follows Docker's name server; in the Drill workflow |
-| 7.5 | Logs joined by ids, without secrets | done | | this branch | `test_telemetry.py`. Workers log JSON too; the Grafana link pointed at a label that did not exist |
-| 7.6 | Error reports and traces | done | Neither contains what a customer wrote | this branch | `test_telemetry.py` reads the events as they would be sent. Never sent to a real service |
-| 7.7 | Objectives and alerts | done | Rules have tests | this branch | `alerts_test.yml`. Alertmanager has never sent a message |
-| 7.8 | Image scan and list of contents | doing | CI stops at a critical flaw that has a fix | this branch | Waits for its first run |
-| 7.9 | Export and deletion for one customer | done | Only that customer, only that organization | this branch | `test_customers.py`, `tests/postgres/test_flows.py`. No page in the dashboard |
+| 7.1 | Backup and restore | done | A drill brings back database, vectors and files | `2b4c64d` | By hand against PostgreSQL 16.2 and an S3 test server: data back after a later change; damaged, unfinished and partly hidden backups refused with the live data untouched. The Drill workflow lost and restored everything, Qdrant included, on 2026-12-26 at `a455db4` |
+| 7.2 | Compose files that start | done | The drill starts staging | `2b4c64d` | Before, Vault's health check asked over HTTPS a server that speaks HTTP, and everything waited for Vault. Production published PostgreSQL, Redis and the monitoring to the network, and had no shared folder for uploads. The first drill found that staging workers had no `JWT_SECRET` and stopped at once, unnoticed; workers now have a health check |
+| 7.3 | Deploy and go back | done | A release that does not start is replaced by the one before | `2b4c64d` | `scripts/deploy.sh`. In the drill of 2026-12-26 a broken release was replaced by the one before |
+| 7.4 | Several copies of the API | done | Killing one of two loses at most the request it was answering | `2b4c64d` | nginx follows Docker's name server. In the drill of 2026-12-26, 1 of 100 requests failed and the slowest took 1.0 s |
+| 7.5 | Logs joined by ids, without secrets | done | | `2b4c64d` | `test_telemetry.py`. Workers log JSON too; the Grafana link pointed at a label that did not exist |
+| 7.6 | Error reports and traces | done | Neither contains what a customer wrote | `2b4c64d` | `test_telemetry.py` reads the events as they would be sent. Never sent to a real service |
+| 7.7 | Objectives and alerts | done | Rules have tests | `2b4c64d` | `alerts_test.yml`. Alertmanager has never sent a message |
+| 7.8 | Image scan and list of contents | done | CI stops at a critical flaw that has a fix | `2b4c64d` | The scan passed in CI on PR 23. The SBOM is made when images are published from `main` |
+| 7.9 | Export and deletion for one customer | done | Only that customer, only that organization | `2b4c64d` | `test_customers.py`, `tests/postgres/test_flows.py`. No page in the dashboard |
 
 ## Waiting for the owner
 
