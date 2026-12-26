@@ -31,9 +31,9 @@ interface Policy {
 }
 
 const BEHAVIOUR_OPTIONS = [
-  { value: 'fast', label: 'Fast', model: 'GPT-3.5 Turbo', description: 'Quick responses for simple queries. Lowest cost.' },
-  { value: 'balanced', label: 'Balanced', model: 'GPT-4o Mini', description: 'General purpose responses. Great price/performance.' },
-  { value: 'accurate', label: 'Accurate', model: 'GPT-4o', description: 'High quality responses for complex queries. Highest cost.' },
+  { value: 'fast', label: 'Fast', description: 'Quick responses for simple queries. Lowest cost.' },
+  { value: 'balanced', label: 'Balanced', description: 'General purpose responses. Great price/performance.' },
+  { value: 'accurate', label: 'Accurate', description: 'High quality responses for complex queries. Highest cost.' },
 ];
 
 const SOURCE_TYPES = [
@@ -340,7 +340,6 @@ export default function ChatbotEdit() {
                   <div>
                     <div className="flex items-center">
                       <span className="font-medium text-gray-900">{opt.label}</span>
-                      <span className="ml-2 text-xs text-gray-500">({opt.model})</span>
                     </div>
                     <p className="text-sm text-gray-600 mt-1">{opt.description}</p>
                   </div>

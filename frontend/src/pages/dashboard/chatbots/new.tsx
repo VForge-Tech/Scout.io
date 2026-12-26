@@ -5,9 +5,9 @@ import { api } from '../../../lib/api';
 import DashboardLayout from '../../../components/DashboardLayout';
 
 const BEHAVIOUR_OPTIONS = [
-  { value: 'fast', label: 'Fast', description: 'Low cost, good for simple queries', model: 'GPT-3.5 Turbo' },
-  { value: 'balanced', label: 'Balanced', description: 'Best price/performance for most use cases', model: 'GPT-4o Mini' },
-  { value: 'accurate', label: 'Accurate', description: 'Highest quality, higher cost', model: 'GPT-4o' },
+  { value: 'fast', label: 'Fast', description: 'Low cost, good for simple queries' },
+  { value: 'balanced', label: 'Balanced', description: 'Best price/performance for most use cases' },
+  { value: 'accurate', label: 'Accurate', description: 'Highest quality, higher cost' },
 ];
 
 export default function ChatbotCreate() {
@@ -90,7 +90,6 @@ export default function ChatbotCreate() {
                   <div>
                     <div className="flex items-center">
                       <span className="font-medium text-gray-900">{opt.label}</span>
-                      <span className="ml-2 text-xs text-gray-500">({opt.model})</span>
                     </div>
                     <p className="text-sm text-gray-600 mt-1">{opt.description}</p>
                   </div>
