@@ -60,7 +60,9 @@ jobs:
 
       - name: Copy widget to frontend public
         run: |
-          mkdir -p frontend/public/widget
+          # Embed codes point at v1. A change that breaks them gets a v2 next to it.
+          mkdir -p frontend/public/widget/v1
+          cp widget/dist/scout-widget*.js* frontend/public/widget/v1/
           cp -r widget/dist/* frontend/public/widget/
 
       - name: Build frontend static export

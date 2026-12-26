@@ -1,8 +1,9 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { ThemeProvider, useTheme, Theme } from './ThemeProvider';
 import { MessageList } from './MessageList';
 import { InputBox } from './InputBox';
-import { consumeSSE } from '../lib/sse';
+import { createRoot } from 'react-dom/client';
+import { HttpError, consumeSSE, post } from '../lib/sse';
 import type { CSSProperties } from 'react';
 
 export interface ChatWidgetProps {
@@ -18,6 +19,13 @@ export interface ChatWidgetProps {
   onError?: (error: Error) => void;
   onMessageSent?: (message: string) => void;
   onMessageReceived?: (message: string) => void;
+  /** Filled in when the widget is on the page. */
+  controls?: { current: WidgetControls | null };
+}
+
+export interface WidgetControls {
+  open: () => void;
+  close: () => void;
 }
 
 interface Message {
@@ -62,12 +70,20 @@ const ChatWidgetInner: React.FC<ChatWidgetProps> = ({
   onError,
   onMessageSent,
   onMessageReceived,
+  controls,
 }) => {
   const { theme: themeObj, mode, toggleTheme, setTheme } = useTheme();
   const [isOpen, setIsOpen] = useState(false);
   const [isMinimized, setIsMinimized] = useState(false);
   const [messages, setMessages] = useState<Message[]>([]);
   const [isLoading, setIsLoading] = useState(false);
+  const [welcome] = useState<Message>(() => ({
+    id: 'welcome',
+    role: 'assistant',
+    content: welcomeMessage,
+    timestamp: new Date(),
+  }));
+  const shown = useMemo(() => [welcome, ...messages], [welcome, messages]);
   const [session, setSession] = useState<WidgetSession | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -86,33 +102,17 @@ const ChatWidgetInner: React.FC<ChatWidgetProps> = ({
       }
     : themeObj;
 
-  const createSession = useCallback(async () => {
-    try {
-      const res = await fetch(`${apiUrl}/api/v1/widget/sessions`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ chatbot_id: chatbotId }),
-      });
-      if (!res.ok) throw new Error('Failed to create session');
-      const data: WidgetSession = await res.json();
-      setSession(data);
-      return data;
-    } catch (err) {
-      const errorMsg = err instanceof Error ? err.message : 'Failed to create session';
-      setError(errorMsg);
-      onError?.(err instanceof Error ? err : new Error(errorMsg));
-      return null;
-    }
-  }, [apiUrl, chatbotId, onError]);
+  const createSession = useCallback(async (): Promise<WidgetSession> => {
+    const res = await post(`${apiUrl}/api/v1/widget/sessions`, {
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chatbot_id: chatbotId }),
+    });
+    const data: WidgetSession = await res.json();
+    setSession(data);
+    return data;
+  }, [apiUrl, chatbotId]);
 
   const sendMessage = useCallback(async (content: string) => {
-    let currentSession = session;
-    if (!currentSession) {
-      const newSession = await createSession();
-      if (!newSession) return;
-      currentSession = newSession;
-    }
-
     const userMessage: Message = {
       id: generateId(),
       role: 'user',
@@ -158,58 +158,63 @@ const ChatWidgetInner: React.FC<ChatWidgetProps> = ({
       }
     };
 
+    const request = (active: WidgetSession): RequestInit => ({
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${active.token}`,
+      },
+      body: JSON.stringify({ content, metadata: {} }),
+    });
+
+    const stream = (active: WidgetSession) =>
+      consumeSSE(`${apiUrl}/api/v1/widget/messages/stream`, request(active), (evt) => {
+        if (evt.type === 'token') {
+          appendToken(String(evt.content ?? ''));
+        } else if (evt.type === 'done') {
+          finalizeBot(typeof evt.reply === 'string' ? evt.reply : streamed);
+          delivered = true;
+        } else if (evt.type === 'error') {
+          setError(String(evt.message ?? 'Stream error'));
+        }
+      });
+
+    let active = session;
     try {
-      await consumeSSE(
-        `${apiUrl}/api/v1/widget/messages/stream`,
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${currentSession.token}`,
-          },
-          body: JSON.stringify({ content, metadata: {} }),
-        },
-        (evt) => {
-          if (evt.type === 'token') {
-            appendToken(String(evt.content ?? ''));
-          } else if (evt.type === 'done') {
-            finalizeBot(typeof evt.reply === 'string' ? evt.reply : streamed);
-            delivered = true;
-          } else if (evt.type === 'error') {
-            setError(String(evt.message ?? 'Stream error'));
-          }
-        },
-      );
+      active ??= await createSession();
+      try {
+        await stream(active);
+      } catch (err) {
+        if (!(err instanceof HttpError && err.status === 401)) throw err;
+        // The session ran out while the page stayed open.
+        active = await createSession();
+        await stream(active);
+      }
     } catch (err) {
+      let failure = err;
       if (streamed) {
         // Partial tokens already rendered — surface the break, keep the content.
         delivered = true;
-        setError('Stream interrupted — showing partial response.');
-        onError?.(err instanceof Error ? err : new Error('Stream interrupted'));
-      } else {
-        // Nothing arrived — fall back to the non-streaming endpoint.
+        failure = new Error('Stream interrupted — showing partial response.');
+      } else if (active && !(err instanceof HttpError)) {
+        // The network or a proxy does not pass streams: ask for the whole answer.
         try {
-          const res = await fetch(`${apiUrl}/api/v1/widget/messages`, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              Authorization: `Bearer ${currentSession.token}`,
-            },
-            body: JSON.stringify({ content, metadata: {} }),
-          });
-          if (!res.ok) {
-            const errData = await res.json().catch(() => ({}));
-            throw new Error(errData.detail || 'Failed to send message');
-          }
+          const res = await post(`${apiUrl}/api/v1/widget/messages`, request(active));
           const data: WidgetMessageResponse = await res.json();
           finalizeBot(data.reply);
           delivered = true;
+          failure = null;
         } catch (fallbackErr) {
-          const errorMsg = fallbackErr instanceof Error ? fallbackErr.message : 'Failed to send message';
-          setError(errorMsg);
-          onError?.(fallbackErr instanceof Error ? fallbackErr : new Error(errorMsg));
-          finalizeBot('Sorry, I encountered an error. Please try again.');
+          failure = fallbackErr;
         }
+      }
+      if (failure) {
+        const known = failure instanceof HttpError || streamed;
+        const message = known
+          ? (failure as Error).message
+          : 'The chat server cannot be reached. Try again in a moment.';
+        setError(message);
+        onError?.(failure instanceof Error ? failure : new Error(message));
       }
     } finally {
       setIsLoading(false);
@@ -244,6 +249,21 @@ const ChatWidgetInner: React.FC<ChatWidgetProps> = ({
   };
 
   const clearError = () => setError(null);
+
+  useEffect(() => {
+    if (!controls) return;
+    controls.current = {
+      open: () => {
+        setIsMinimized(false);
+        setIsOpen(true);
+        setUnreadCount(0);
+      },
+      close: closeWidget,
+    };
+    return () => {
+      controls.current = null;
+    };
+  }, [controls]);
 
   const handleKeyDown = (e: KeyboardEvent) => {
     if (e.key === 'Escape') closeWidget();
@@ -473,7 +493,7 @@ const ChatWidgetInner: React.FC<ChatWidgetProps> = ({
             </header>
 
             <MessageList
-              messages={messages}
+              messages={shown}
               isLoading={isLoading}
             />
 
@@ -519,7 +539,7 @@ const ChatWidgetInner: React.FC<ChatWidgetProps> = ({
             >
               <InputBox
                 onSend={sendMessage}
-                disabled={isLoading || !session}
+                disabled={isLoading}
                 placeholder={placeholder}
               />
             </div>
@@ -533,7 +553,7 @@ const ChatWidgetInner: React.FC<ChatWidgetProps> = ({
                   color: effectiveTheme.colors.textMuted,
                 }}
               >
-                Powered by <a href="https://scout.io" target="_blank" rel="noopener noreferrer" style={{ color: effectiveTheme.colors.primary, textDecoration: 'none' }}>Scout.io</a>
+                Powered by <a href="https://vforge-tech.github.io/Scout.io/" target="_blank" rel="noopener noreferrer" style={{ color: effectiveTheme.colors.primary, textDecoration: 'none' }}>Scout.io</a>
               </div>
             )}
           </div>
@@ -609,18 +629,17 @@ export const initWidget = (config: ChatWidgetProps) => {
   container.id = 'scout-widget-root';
   document.body.appendChild(container);
 
-  const root = React.createElement(ChatWidget, config);
-  import('react-dom/client').then(({ createRoot }) => {
-    const reactRoot = createRoot(container);
-    reactRoot.render(root);
-  });
+  const controls: { current: WidgetControls | null } = { current: null };
+  const root = createRoot(container);
+  root.render(<ChatWidget {...config} controls={controls} />);
 
   return {
     destroy: () => {
+      root.unmount();
       container.remove();
     },
-    open: () => {},
-    close: () => {},
+    open: () => controls.current?.open(),
+    close: () => controls.current?.close(),
   };
 };
 

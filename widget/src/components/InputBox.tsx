@@ -74,7 +74,7 @@ export const InputBox: React.FC<InputBoxProps> = ({ onSend, disabled = false, pl
             outline: 'none',
             background: 'transparent',
             color: theme.colors.text,
-            fontSize: '14px',
+            fontSize: '16px', // iOS zooms the page into anything smaller
             lineHeight: 1.5,
             fontFamily: 'inherit',
             padding: 0,
