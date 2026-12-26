@@ -51,7 +51,8 @@ curl http://localhost:8000/api/v1/auth/me \
   `docs/guides/client-guide.md`).
 
 > Accounts are provisioned by a platform admin (seeded via
-> `scripts/seed_test_data.py`); there is **no public registration endpoint**.
+> `scripts/seed_test_data.py`), or created by registering an organization at
+> `POST /api/v1/auth/register`.
 
 ## API reference
 

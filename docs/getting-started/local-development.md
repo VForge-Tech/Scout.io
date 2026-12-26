@@ -36,7 +36,9 @@ What the installer does:
    syncs its knowledge source through the real ingestion pipeline).
 7. Prints the demo login and opens the dashboard.
 
-Demo login: `demo@scout.io` / `DemoPass123!` — Dashboard http://localhost:3000,
+Demo login: `demo@scout.io` with the password the installer prints. It is
+generated for each install; run `python scripts/seed_demo.py --reset-password` in
+the backend container for a new one. Dashboard http://localhost:3000,
 API docs http://localhost:8000/docs.
 
 To use real LLM/embedding providers, add `OPENAI_API_KEY=...` (and/or

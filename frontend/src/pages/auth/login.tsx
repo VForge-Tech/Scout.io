@@ -169,19 +169,6 @@ export default function LoginPage() {
             </p>
           </div>
         </div>
-
-        {/* Demo credentials hint */}
-        <div className="mt-6 text-center animate-fade-in delay-2">
-          <details className="group cursor-pointer">
-            <summary className="text-sm text-gray-500 hover:text-amber-600 transition-colors">
-              Demo credentials
-            </summary>
-            <div className="mt-3 p-3 bg-gray-50 rounded-lg text-left text-xs text-gray-600 animate-fade-in">
-              <p><strong>Email:</strong> demo@scout.io</p>
-              <p><strong>Password:</strong> DemoPass123!</p>
-            </div>
-          </details>
-        </div>
       </div>
     </div>
   );

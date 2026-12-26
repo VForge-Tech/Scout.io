@@ -9,11 +9,13 @@ Runnable in the backend container or on the host:
     # host-side (requires backend/.env with a reachable DATABASE_URL):
     cd backend && python scripts/seed_demo.py
 
-Idempotent: if the demo user already exists, it prints existing credentials and
-re-indexes any knowledge source that has not completed sync.
+Idempotent: running it again keeps the existing account and only re-indexes a
+knowledge source that has not completed sync. The password is generated (or
+taken from DEMO_PASSWORD) and shown once; `--reset-password` sets a new one.
 """
 
 import os
+import secrets
 import sys
 
 # Allow running as `python scripts/seed_demo.py` from the backend dir OR as
@@ -23,7 +25,6 @@ if os.path.dirname(os.path.dirname(os.path.abspath(__file__))) not in sys.path:
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 DEMO_EMAIL = "demo@scout.io"
-DEMO_PASSWORD = "DemoPass123!"
 DEMO_ORG = "Acme Demo"
 DEMO_CHATBOT = "Scout Demo Bot"
 
@@ -50,8 +51,8 @@ def _set_admin_context(db) -> None:
         db.execute(text("SET LOCAL app.is_platform_admin = 'true'"))
 
 
-def seed_demo(db) -> dict:
-    """Core seeding logic using provided db session. Returns result dict."""
+def seed_demo(db, *, reset_password: bool = False, index: bool = True) -> dict:
+    """Seed the demo tenant. ``password`` is set only when one was just stored."""
     from sqlalchemy import func
 
     from app.core.config import get_settings
@@ -71,10 +72,14 @@ def seed_demo(db) -> dict:
         .first()
     )
     source = None
+    password = os.getenv("DEMO_PASSWORD") or secrets.token_urlsafe(15)
 
     if user is not None and org is not None:
-        msg = f"Demo user already exists: {DEMO_EMAIL} / {DEMO_PASSWORD}"
-        print(msg)
+        print(f"Demo user already exists: {DEMO_EMAIL}")
+        if reset_password:
+            user.hashed_password = hash_password(password)
+        else:
+            password = None
         chatbot = chatbot or db.query(Chatbot).filter(
             Chatbot.organization_id == org.id
         ).first()
@@ -85,7 +90,7 @@ def seed_demo(db) -> dict:
 
         user = User(
             email=DEMO_EMAIL,
-            hashed_password=hash_password(DEMO_PASSWORD),
+            hashed_password=hash_password(password),
             full_name="Demo Admin",
             organization_id=org.id,
             role="admin",
@@ -130,7 +135,7 @@ def seed_demo(db) -> dict:
     print(f"Demo organization: {org.name}")
     print(f"Demo chatbot: {chatbot.name if chatbot else '(none)'}")
 
-    if source is not None and source.sync_status != "completed":
+    if index and source is not None and source.sync_status != "completed":
         print("Indexing demo knowledge source (in-process, no broker needed)...")
         from app.tasks.embedding_tasks import process_knowledge_source
 
@@ -145,7 +150,13 @@ def seed_demo(db) -> dict:
             )
 
     print("Seed complete.")
-    return {"status": "seeded", "org": org.name, "chatbot": chatbot.name if chatbot else None}
+    return {
+        "status": "seeded",
+        "org": org.name,
+        "chatbot": chatbot.name if chatbot else None,
+        "email": DEMO_EMAIL,
+        "password": password,
+    }
 
 
 def main() -> int:
@@ -154,8 +165,10 @@ def main() -> int:
 
     db = SessionLocal()
     try:
-        result = seed_demo(db)
-        print(f"Result: {result}")
+        result = seed_demo(db, reset_password="--reset-password" in sys.argv[1:])
+        if result["password"]:
+            # The installers read this line.
+            print(f"Demo password: {result['password']}")
         return 0
     except Exception as exc:  # noqa: BLE001
         print(f"Seed failed: {exc}", file=sys.stderr)

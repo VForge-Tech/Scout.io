@@ -317,7 +317,7 @@ def seed_demo_data(
     request: Request,
     admin: User = Depends(require_platform_admin),
 ):
-    """Run demo data seeding (platform admin only)."""
+    """Seed the demo organization. The password is returned only when it is created."""
     from app.db.session import SessionLocal
     db = SessionLocal()
     try:
@@ -326,16 +326,3 @@ def seed_demo_data(
     finally:
         db.close()
 
-
-@router.post("/seed-public")
-def seed_demo_public(
-    request: Request,
-):
-    """Run demo data seeding (public - for initial setup only)."""
-    from app.db.session import SessionLocal
-    db = SessionLocal()
-    try:
-        result = seed_demo(db)
-        return {"status": "seeded", "details": result}
-    finally:
-        db.close()

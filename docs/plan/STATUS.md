@@ -28,8 +28,8 @@ load, backup and restore.
 
 | Id | Checkpoint | State | Acceptance | Commit | Evidence |
 |---|---|---|---|---|---|
-| 1.1 | Test base and locked dependencies | done | Suite passes in parallel from a clean install; `.env` in a parent folder is ignored | this commit | 237 passed, 8 skipped, 0 errors in 61 s with `-n 8` (was 243 s and 10 errors). Python environment 1.7 GB to 224 MB on Windows. Image build not tested |
-| 1.2 | Remove `seed-public`, generate the demo password | todo | Route gives 404; no published password; a test lists every unauthenticated route | | |
+| 1.1 | Test base and locked dependencies | done | Suite passes in parallel from a clean install; `.env` in a parent folder is ignored | `623f4e0` | 237 passed, 8 skipped, 0 errors in 61 s with `-n 8` (was 243 s and 10 errors). Python environment 1.7 GB to 224 MB on Windows. Image build not tested |
+| 1.2 | Remove `seed-public`, generate the demo password | done | Route gives 404; no published password; a test lists every unauthenticated route | this commit | `tests/test_route_auth.py` requests every operation without credentials (it failed only on `seed-public` before the change); `tests/test_seed_demo.py`. Install scripts: syntax checked, not run (needs Docker) |
 | 1.3 | CI on `main`, PostgreSQL service, audits, secret scan | todo | Workflow runs on push and pull request | | |
 | 1.4 | API keys: hash lookup, expiry, `X-API-Key` | todo | Expired key 401; valid key works on tenant routes, not on key or MFA routes | | |
 | 1.5 | Outbound request guard | todo | Private, metadata, redirect and rebinding cases refused | | |
