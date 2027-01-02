@@ -2,13 +2,13 @@
 # (see docs/decisions/0010-locked-dependencies.md).
 
 # Web
-fastapi>=0.110,<1
+fastapi>=0.170.4,<1
 uvicorn[standard]>=0.28,<1
 python-multipart>=0.0.9
 httpx>=0.27
 
 # Database. SQLAlchemy 2.1 changes the default PostgreSQL driver.
-sqlalchemy>=2.0.40,<2.1
+sqlalchemy>=2.1.10,<2.2
 alembic>=1.13
 psycopg2-binary>=2.9.9
 
@@ -33,7 +33,7 @@ redis>=5
 
 # Retrieval and models
 qdrant-client>=1.10,<2
-litellm>=1.96.2,<2
+litellm>=1.116.0,<2
 
 # Connectors (Git sources need the git program, see Dockerfile)
 PyMySQL>=1.1.1
